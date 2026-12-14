@@ -10,7 +10,7 @@ Updated: 2026-12-14 IST
 | M3 P2P plugin integration | TESTED | X-Plane on macOS completed the clipboard handshake with an independent local process in both session roles |
 | M4 separate-aircraft rendering | TESTED | XPMP2 instantiated and removed the bundled CSL model in X-Plane in both session roles. Two-simulator and detailed CSL tests remain |
 | M5 smooth formation/animations | BUILD VERIFIED | Adaptive interpolation, bounded extrapolation, XPMP2 animation data and generic gear/flaps, and formation spawn are in both builds. Previous runway render was checked in the Mac simulator. New visual and flight checks remain. |
-| M6 shared-cockpit engine | BUILD VERIFIED | Expanded systems and native navigation plan mirror compile on both platforms. Earlier C172 fixture checked guest GNS radio and transponder commands. Live expanded and native route checks remain. |
+| M6 shared-cockpit engine | LOCAL TESTED | The packaged Mac build passed C172 GNS, radio, transponder, and selected systems checks with a local fixture. Native plans and the other expanded profiles still need live checks. |
 | M7 control transfer/recovery | LOCAL TESTED | In the live sim, a fixture guest applied pitch and host reclaim or peer loss restored pilot overrides |
 | M8 default-aircraft profiles | IN PROGRESS | Three expanded stock profiles compile on both platforms. The rest of the fleet has baseline identification/profiles and still needs individual mapping and simulator validation. |
 | M9 ground mode switching | LOCAL TESTED | The packaged Mac build matched parked C172 variants and restored the original on leave or host loss |

@@ -1,8 +1,16 @@
 # Test results
 
+## 2026-12-14 Single-Mac flight test of the three-aircraft package
+
+- Installed the Mac plugin from `dist/three-aircraft-flight-test/XPlaneTogether-macOS.zip` and verified that the installed plugin and bundled OBJ8 matched the archive. X-Plane 12.4.4-r2 loaded the plugin through Steam. The fixture ran from the network tester ZIP from the same build.
+- In the stock steam-gauge C172 SP at KPDX, the Mac simulator created and joined direct Separate Aircraft sessions with an independent local fixture process. Both roles created and removed an XPMP2 instance on disconnect. Runway screenshots at 16:59:41 and 16:59:43 IST show the peer mesh and label moving. PlanePals owned the simulator’s TCAS slot, so the traffic test covered 3-D rendering.
+- As shared-cockpit host, the Mac applied the monitoring guest’s pitot heat, COM1 and NAV2 tuning, and transponder entry. The guest took flight controls and drove live pitch. Host emergency reclaim and peer process loss released the joystick, throttle, and toe-brake overrides.
+- As guest, the Mac mirrored position, COM1, and extended cockpit values, sent GNS tuning for the selected bands, and restored the original cockpit and Separate Aircraft traffic on leave. In a separate test, entering while parked and following the fixture’s climb changed altitude, indicated airspeed, and pitch. Killing the fixture restored the parked position, previous cockpit settings, and normal flight physics.
+- This run used one live simulator and a localhost fixture. The 737-800 and Vision SF50, native flight-plan loading, airborne entry and formation exit, and the Mac-to-Windows flight still await live checks.
+
 ## 2026-12-14 Three-aircraft flight-test build
 
-- Built the macOS ARM64 plugin and tester and cross-compiled the Windows x64 plugin and tester. The compiled tests also target both platforms. Windows binaries await execution on Windows. This build has yet to be loaded in X-Plane on either platform.
+- Built the macOS ARM64 plugin and tester and cross-compiled the Windows x64 plugin and tester. The compiled tests also target both platforms. Windows binaries await execution on Windows.
 - Ran `ctest --test-dir build/release --output-on-failure` and `build/release/xpt_tests` on the Mac. All 40 core cases passed, including airborne consent and formation geometry, heartbeat recovery, position delivery metrics, settings, animation messages, and validation of native flight plans.
 - On the Mac, `self-test`, `session-self-test`, and `recovery-self-test` passed with a pair of local peers and an empty STUN list. The sustained self-test received 149 updates at each end. Each session worker received 119 aircraft updates. The guest received animations on all 119. Identity, environment data, and a full native flight plan crossed the encrypted connection. Invalid response codes were rejected and both peers detected disconnect. The recovery case ignored an expired heartbeat reply, checked recovery notification in both directions, and resumed position delivery over the same encrypted connection.
 - Ran `host --lan` and `join --lan` as two separate processes on the Mac. The direct IPv6 path delivered 599 and 600 updates in 10 seconds, about 60 Hz per role. Each accepted sequence stream reported zero internal gaps. The tester reported 7 ms and 13 ms RTT and 0.12 ms and 0.16 ms jitter. These measurements cover one machine's local path.
