@@ -41,7 +41,7 @@ class SharedFlight {
   std::optional<protocol::CockpitSnapshot> snapshot_;
   std::optional<protocol::FlightControls> controls_;
   sync::AircraftInterpolator pose_{std::chrono::milliseconds(65)};
-  session::CockpitLink::Time lastSnapshot_{}, nextSnapshot_{}, nextControls_{}, firstInput_{}, nextCommand_{};
+  session::CockpitLink::Time lastSnapshot_{}, nextSnapshot_{}, nextSystems_{}, nextControls_{}, firstInput_{}, nextCommand_{};
   std::string notice_;
 };
 }

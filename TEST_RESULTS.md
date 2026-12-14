@@ -1,7 +1,13 @@
 # Test results
 
+## 2026-12-14 Expanded cockpit systems preview
+
+- macOS ARM64 and Windows x64 release builds completed. The core suite passed 21/21 cases on macOS, including extended system snapshot validation.
+- The stock C172 SP exposed the six datarefs used by the extended smoke test for COM1 standby, heading bug, altitude target, pilot barometer, pilot pitot heat, and transponder mode. Live synchronization and restoration of these fields require restarting X-Plane with the expanded build.
+
 ## 2026-12-14 Shared Cockpit preview
 
+- Reopened X-Plane with the exact plugin binary from the macOS ZIP, verified by SHA-256, and ran the tester extracted from the companion ZIP. Both packaged shared-cockpit and Separate Aircraft roles passed. The tests verified guest pitch, all three host input overrides on reclaim and disconnect, guest position and COM1 restoration, XPMP2 removal, and the return of Separate Aircraft traffic over the same connection.
 - macOS ARM64 and Windows x64 release builds completed. The macOS core suite passed 20/20 cases, including cockpit consent, handoff, decline, stale ownership, timeout and wire validation.
 - On X-Plane 12.4.4-r2 on macOS, `scripts/smoke_shared_cockpit_macos.py` exercised both roles with a local independent WebRTC fixture and a parked stock C172 SP at KPDX. With X-Plane as host, the guest acquired authority and drove the live pitch dataref. Emergency reclaim and peer process termination both cleared the host's joystick override. With X-Plane as guest, the aircraft moved to the host's position and COM1 matched the host's snapshot. Leaving cleared the player-plane position override and restored the original parked latitude.
 - Shared cockpit in Windows, two running simulators, flight over separate internet connections, airborne transitions, and the full stock fleet remain pending.

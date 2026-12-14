@@ -75,7 +75,7 @@ std::optional<Packet> decodePacket(std::span<const std::byte> bytes, DecodeError
   if (magic != kMagic) { fail(error, "bad magic"); return std::nullopt; }
   if (version != kProtocolVersion) { fail(error, "unsupported protocol version"); return std::nullopt; }
   if (kind < static_cast<std::uint8_t>(MessageKind::Hello) ||
-      kind > static_cast<std::uint8_t>(MessageKind::Pong)) {
+      kind > static_cast<std::uint8_t>(MessageKind::SystemsSnapshot)) {
     fail(error, "unknown message kind"); return std::nullopt;
   }
   if (payloadSize > kMaxPayloadBytes || offset + payloadSize != bytes.size()) {

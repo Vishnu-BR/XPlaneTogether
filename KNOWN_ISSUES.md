@@ -4,7 +4,7 @@
 - Only one plugin can own TCAS targets. If another plugin has control, XPlaneTogether can still render its 3D aircraft.
 - The bundled generic model has static geometry. Detailed liveries and control-surface animations depend on the chosen CSL model and available state.
 - Shared cockpit preview requires both aircraft to start parked nearby in the same stock variant. Load the variant manually before connecting. Returning to Separate Aircraft restores the guest's original parked flight.
-- Shared snapshots cover position, attitude, basic flight indications, parking brake, flaps, gear handle, selected electrical switches and exterior lights, and active COM/NAV frequencies and transponder. Aircraft-specific avionics, flight plans, engine and fuel systems, and airborne mode switching remain incomplete.
+- Shared snapshots cover position, attitude, basic flight indications, parking brake, flaps, gear handle, selected switches and exterior lights, radios, and transponder. The expanded systems preview adds reference settings and a fuel selector. Aircraft-specific avionics, flight plans, engine operations, fuel quantities, and airborne mode switching remain incomplete.
 - The shared-cockpit smoke check uses a stock C172 SP and a local fixture peer. Other aircraft, extended flight and two real simulators remain unverified.
 - Automatic reconnect and network quality metrics beyond libdatachannel RTT/byte counters are incomplete.
 - Windows x64 packages passed static binary and archive inspection. Windows execution and simulator testing are pending.

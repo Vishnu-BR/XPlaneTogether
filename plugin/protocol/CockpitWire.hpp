@@ -30,6 +30,18 @@ struct CockpitSnapshot {
   std::array<std::uint32_t, 5> radios{};  // COM1, COM2, NAV1, NAV2 and transponder code.
 };
 
+struct CockpitSystems {
+  std::array<std::uint32_t, 4> standbyRadios{};  // COM1, COM2, NAV1 and NAV2.
+  float headingBugDeg{};
+  float altitudeTargetFt{};
+  float verticalSpeedTargetFpm{};
+  float barometerInHg{29.92F};
+  float speedbrakeHandle{};
+  std::uint32_t switches{};  // Generator 1, pitot heat (pilot).
+  std::uint32_t fuelSelector{};
+  std::uint32_t transponderMode{};
+};
+
 // All shared-cockpit payloads begin with their invitation ID.
 std::uint32_t cockpitId(std::span<const std::byte> payload);
 Packet cockpitPacket(MessageKind kind, std::uint32_t id, std::uint32_t epoch, std::span<const std::byte> body);
@@ -37,4 +49,6 @@ Packet encodeCockpitSignal(const CockpitSignal& signal);
 std::optional<CockpitSignal> decodeCockpitSignal(const Packet& packet);
 std::vector<std::byte> encodeCockpitSnapshot(const CockpitSnapshot& snapshot);
 std::optional<CockpitSnapshot> decodeCockpitSnapshot(std::span<const std::byte> body);
+std::vector<std::byte> encodeCockpitSystems(const CockpitSystems& systems);
+std::optional<CockpitSystems> decodeCockpitSystems(std::span<const std::byte> body);
 }

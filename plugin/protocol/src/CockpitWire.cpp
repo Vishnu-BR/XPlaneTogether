@@ -17,6 +17,9 @@ std::uint32_t get(std::span<const std::byte> bytes) {
   return value;
 }
 bool ratio(float value) { return value >= 0.0F && value <= 1.0F; }
+bool radioFrequency(std::uint32_t value, bool com) {
+  return value == 0 || (com ? value >= 118000u && value <= 136990u : value >= 10800u && value <= 11795u);
+}
 }
 
 std::uint32_t cockpitId(std::span<const std::byte> payload) {
@@ -81,10 +84,9 @@ std::optional<CockpitSnapshot> decodeCockpitSnapshot(std::span<const std::byte> 
   CockpitSnapshot snapshot{std::move(*pose), value(0), value(4), value(8), value(12), value(16), value(20),
                            get(body.subspan(24))};
   for (std::size_t i = 0; i < snapshot.radios.size(); ++i) snapshot.radios[i] = get(body.subspan(28 + i * 4));
-  const auto within = [](auto v, auto low, auto high) { return v == 0 || (v >= low && v <= high); };
-  if (!within(snapshot.radios[0], 118000u, 136990u) || !within(snapshot.radios[1], 118000u, 136990u) ||
-      !within(snapshot.radios[2], 10800u, 11795u) || !within(snapshot.radios[3], 10800u, 11795u) ||
-      snapshot.radios[4] > 7777u) return std::nullopt;
+  for (std::size_t i = 0; i < 4; ++i)
+    if (!radioFrequency(snapshot.radios[i], i < 2)) return std::nullopt;
+  if (snapshot.radios[4] > 7777u) return std::nullopt;
   for (auto transponder = snapshot.radios[4]; transponder; transponder /= 10)
     if (transponder % 10 > 7) return std::nullopt;
   if (!(snapshot.indicatedAirspeed >= 0.0F && snapshot.indicatedAirspeed <= 2000.0F) ||
@@ -92,5 +94,43 @@ std::optional<CockpitSnapshot> decodeCockpitSnapshot(std::span<const std::byte> 
       !(std::abs(snapshot.verticalSpeedFpm) <= 100000.0F) ||
       !ratio(snapshot.parkingBrake) || !ratio(snapshot.flapHandle) || !ratio(snapshot.mixture)) return std::nullopt;
   return snapshot;
+}
+
+std::vector<std::byte> encodeCockpitSystems(const CockpitSystems& systems) {
+  std::vector<std::byte> body;
+  body.reserve(48);
+  for (auto value : systems.standbyRadios) put(body, value);
+  for (float value : {systems.headingBugDeg, systems.altitudeTargetFt, systems.verticalSpeedTargetFpm,
+                      systems.barometerInHg, systems.speedbrakeHandle}) {
+    put(body, std::bit_cast<std::uint32_t>(value));
+  }
+  for (auto value : {systems.switches, systems.fuelSelector, systems.transponderMode}) put(body, value);
+  return body;
+}
+
+std::optional<CockpitSystems> decodeCockpitSystems(std::span<const std::byte> body) {
+  if (body.size() != 48) return std::nullopt;
+  CockpitSystems systems;
+  for (std::size_t i = 0; i < systems.standbyRadios.size(); ++i) {
+    const auto frequency = get(body.subspan(i * 4));
+    if (!radioFrequency(frequency, i < 2)) return std::nullopt;
+    systems.standbyRadios[i] = frequency;
+  }
+  const auto value = [body](std::size_t offset) { return std::bit_cast<float>(get(body.subspan(offset))); };
+  systems.headingBugDeg = value(16);
+  systems.altitudeTargetFt = value(20);
+  systems.verticalSpeedTargetFpm = value(24);
+  systems.barometerInHg = value(28);
+  systems.speedbrakeHandle = value(32);
+  systems.switches = get(body.subspan(36));
+  systems.fuelSelector = get(body.subspan(40));
+  systems.transponderMode = get(body.subspan(44));
+  if (!(systems.headingBugDeg >= 0.0F && systems.headingBugDeg <= 360.0F) ||
+      !(systems.altitudeTargetFt >= -2000.0F && systems.altitudeTargetFt <= 100000.0F) ||
+      !(std::abs(systems.verticalSpeedTargetFpm) <= 20000.0F) ||
+      !(systems.barometerInHg >= 20.0F && systems.barometerInHg <= 35.0F) ||
+      !(systems.speedbrakeHandle >= -0.5F && systems.speedbrakeHandle <= 1.0F) ||
+      systems.switches > 3 || systems.fuelSelector > 5 || systems.transponderMode > 7) return std::nullopt;
+  return systems;
 }
 }

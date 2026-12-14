@@ -126,3 +126,35 @@ TEST_CASE("shared snapshots round trip and reject invalid data") {
   auto invalid = encodeCockpitSignal({CockpitVerb::Invite, Pair::id, 1, "Aircraft/Laminar Research/../outside.acf"});
   REQUIRE(!decodeCockpitSignal(invalid));
 }
+
+TEST_CASE("extended cockpit systems round trip and reject out-of-range inputs") {
+  CockpitSystems systems;
+  systems.standbyRadios = {122800, 124000, 11300, 11010};
+  systems.headingBugDeg = 246;
+  systems.altitudeTargetFt = 4200;
+  systems.verticalSpeedTargetFpm = -1200;
+  systems.speedbrakeHandle = -0.5F;
+  systems.switches = 3;
+  systems.fuelSelector = 4;
+  systems.transponderMode = 3;
+  auto encoded = encodeCockpitSystems(systems);
+  auto decoded = decodeCockpitSystems(encoded);
+  REQUIRE(decoded);
+  REQUIRE(decoded->standbyRadios == systems.standbyRadios);
+  REQUIRE(decoded->headingBugDeg == systems.headingBugDeg);
+  REQUIRE(decoded->altitudeTargetFt == systems.altitudeTargetFt);
+  REQUIRE(decoded->verticalSpeedTargetFpm == systems.verticalSpeedTargetFpm);
+  REQUIRE(decoded->speedbrakeHandle == systems.speedbrakeHandle);
+  REQUIRE(decoded->switches == systems.switches);
+  REQUIRE(decoded->fuelSelector == systems.fuelSelector);
+  REQUIRE(decoded->transponderMode == systems.transponderMode);
+  REQUIRE(!decodeCockpitSystems(std::span<const std::byte>(encoded).first(encoded.size() - 1)));
+  systems.barometerInHg = std::numeric_limits<float>::infinity();
+  REQUIRE(!decodeCockpitSystems(encodeCockpitSystems(systems)));
+  systems.barometerInHg = 29.92F;
+  systems.transponderMode = 8;
+  REQUIRE(!decodeCockpitSystems(encodeCockpitSystems(systems)));
+  systems.transponderMode = 3;
+  systems.standbyRadios[2] = 122800;
+  REQUIRE(!decodeCockpitSystems(encodeCockpitSystems(systems)));
+}

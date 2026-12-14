@@ -16,7 +16,7 @@ Updated: 2026-12-14 IST
 | M9 ground mode switching | PREVIEW | Guest consent, matched parked aircraft, authoritative snapshot and restoration tested locally. Automatic aircraft loading remains |
 | M10 airborne switching | NOT STARTED | Requires proven ground transitions and two-computer simulator tests |
 | M11 complete UI/diagnostics | IN PROGRESS | Native window provides connection controls, shared cockpit invitation and ownership actions, and RTT. Full diagnostics remain |
-| M12 reliability/tests | IN PROGRESS | 20 core tests pass. Local simulator smoke tests cover Separate Aircraft and shared cockpit. Reconnect and network loss stress testing remain |
+| M12 reliability/tests | IN PROGRESS | 21 core tests pass. Local simulator smoke tests cover Separate Aircraft and shared cockpit. Reconnect and network loss stress testing remain |
 | M13 Mac/Windows builds | BUILD VERIFIED | ARM64 Mac build tested in X-Plane. Windows plugin and tester cross-compiled and passed x64 architecture, import and export inspection |
 | M14 packaging | BUILD VERIFIED | macOS and Windows x64 plugin and network tester ZIPs passed archive integrity checks |
 | M15 two-computer flight | NOT STARTED | Mac-to-Windows internet and simulator tests are pending |

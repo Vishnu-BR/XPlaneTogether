@@ -17,11 +17,25 @@ constexpr std::pair<Command, const char*> kCommands[] = {
     {Command::SpeedbrakeToggle, "sim/flight_controls/speed_brakes_toggle"},
     {Command::ParkingBrakeToggle, "sim/flight_controls/brakes_toggle_max"},
     {Command::AutopilotDisconnect, "sim/autopilot/servos_off_any"},
+    {Command::HeadingSync, "sim/autopilot/heading_sync_pilot"},
+    {Command::AltitudeSync, "sim/autopilot/altitude_sync"},
     {Command::BatteryToggle, "sim/electrical/battery_1_toggle"},
     {Command::BeaconToggle, "sim/lights/beacon_lights_toggle"},
     {Command::StrobeToggle, "sim/lights/strobe_lights_toggle"},
     {Command::LandingLightsToggle, "sim/lights/landing_lights_toggle"},
     {Command::TaxiLightsToggle, "sim/lights/taxi_lights_toggle"},
+    {Command::GeneratorToggle, "sim/electrical/generator_1_toggle"},
+    {Command::PitotHeatToggle, "sim/ice/pitot_heat0_tog"},
+    {Command::Com1Swap, "sim/radios/com1_standy_flip"},
+    {Command::Com2Swap, "sim/radios/com2_standy_flip"},
+    {Command::Nav1Swap, "sim/radios/nav1_standy_flip"},
+    {Command::Nav2Swap, "sim/radios/nav2_standy_flip"},
+    {Command::HeadingDown, "sim/autopilot/heading_down"},
+    {Command::HeadingUp, "sim/autopilot/heading_up"},
+    {Command::AltitudeDown, "sim/autopilot/altitude_down"},
+    {Command::AltitudeUp, "sim/autopilot/altitude_up"},
+    {Command::BarometerDown, "sim/instruments/barometer_down"},
+    {Command::BarometerUp, "sim/instruments/barometer_up"},
 };
 
 template <std::size_t N>
@@ -36,10 +50,16 @@ float scalar(XPLMDataRef ref) {
   return std::isfinite(result) ? result : 0.0F;
 }
 int integer(XPLMDataRef ref) { return ref ? XPLMGetDatai(ref) : 0; }
+int firstInt(XPLMDataRef ref) {
+  int value{};
+  if (ref) XPLMGetDatavi(ref, &value, 0, 1);
+  return value;
+}
 float ratio(XPLMDataRef ref) { return std::clamp(scalar(ref), 0.0F, 1.0F); }
 bool writable(XPLMDataRef ref) { return ref && XPLMCanWriteDataRef(ref) != 0; }
 void set(XPLMDataRef ref, float value) { if (writable(ref)) XPLMSetDataf(ref, value); }
 void set(XPLMDataRef ref, int value) { if (writable(ref)) XPLMSetDatai(ref, value); }
+void setFirst(XPLMDataRef ref, int value) { if (writable(ref)) XPLMSetDatavi(ref, &value, 0, 1); }
 
 std::array<float, 4> flightQuaternion(float roll, float pitch, float heading) {
   constexpr float factor = std::numbers::pi_v<float> / 360.0F;
@@ -65,6 +85,15 @@ SimulatorCockpit::SimulatorCockpit()
       mixture_(XPLMFindDataRef("sim/cockpit2/engine/actuators/mixture_ratio")),
       prop_(XPLMFindDataRef("sim/cockpit2/engine/actuators/prop_rotation_speed_rad_sec")),
       engines_(XPLMFindDataRef("sim/aircraft/engine/acf_num_engines")),
+      headingBug_(XPLMFindDataRef("sim/cockpit2/autopilot/heading_dial_deg_mag_pilot")),
+      altitudeTarget_(XPLMFindDataRef("sim/cockpit2/autopilot/altitude_dial_ft")),
+      verticalSpeedTarget_(XPLMFindDataRef("sim/cockpit2/autopilot/vvi_dial_fpm")),
+      barometer_(XPLMFindDataRef("sim/cockpit2/gauges/actuators/barometer_setting_in_hg_pilot")),
+      speedbrake_(XPLMFindDataRef("sim/cockpit2/controls/speedbrake_ratio")),
+      generator_(XPLMFindDataRef("sim/cockpit2/electrical/generator_on")),
+      pitotHeat_(XPLMFindDataRef("sim/cockpit2/ice/ice_pitot_heat_on_pilot")),
+      fuelSelector_(XPLMFindDataRef("sim/cockpit2/fuel/fuel_tank_selector")),
+      transponderMode_(XPLMFindDataRef("sim/cockpit2/radios/actuators/transponder_mode")),
       position_(refs({"sim/flightmodel/position/local_x", "sim/flightmodel/position/local_y", "sim/flightmodel/position/local_z"})),
       attitude_(refs({"sim/flightmodel/position/theta", "sim/flightmodel/position/phi", "sim/flightmodel/position/psi"})),
       velocity_(refs({"sim/flightmodel/position/local_vx", "sim/flightmodel/position/local_vy", "sim/flightmodel/position/local_vz"})),
@@ -76,7 +105,11 @@ SimulatorCockpit::SimulatorCockpit()
                     "sim/cockpit2/switches/navigation_lights_on"})),
       radios_(refs({"sim/cockpit2/radios/actuators/com1_frequency_hz_833", "sim/cockpit2/radios/actuators/com2_frequency_hz_833",
                     "sim/cockpit2/radios/actuators/nav1_frequency_hz", "sim/cockpit2/radios/actuators/nav2_frequency_hz",
-                    "sim/cockpit2/radios/actuators/transponder_code"})) {
+                    "sim/cockpit2/radios/actuators/transponder_code"})),
+      standbyRadios_(refs({"sim/cockpit2/radios/actuators/com1_standby_frequency_hz_833",
+                          "sim/cockpit2/radios/actuators/com2_standby_frequency_hz_833",
+                          "sim/cockpit2/radios/actuators/nav1_standby_frequency_hz",
+                          "sim/cockpit2/radios/actuators/nav2_standby_frequency_hz"})) {
   for (const auto& [id, name] : kCommands) {
     if (auto command = XPLMFindCommand(name)) commands_.push_back({id, command});
   }
@@ -109,12 +142,25 @@ protocol::CockpitSnapshot SimulatorCockpit::capture(const protocol::AircraftStat
   snapshot.flapHandle = ratio(flap_);
   if (mixture_) XPLMGetDatavf(mixture_, &snapshot.mixture, 0, 1);
   snapshot.mixture = std::clamp(std::isfinite(snapshot.mixture) ? snapshot.mixture : 0.0F, 0.0F, 1.0F);
-  int battery = 0;
-  if (battery_) XPLMGetDatavi(battery_, &battery, 0, 1);
-  snapshot.switches = (integer(avionics_) ? 1u : 0u) | (battery ? 2u : 0u) | (integer(gear_) ? 4u : 0u);
+  snapshot.switches = (integer(avionics_) ? 1u : 0u) | (firstInt(battery_) ? 2u : 0u) | (integer(gear_) ? 4u : 0u);
   for (std::size_t i = 0; i < radios_.size(); ++i)
     snapshot.radios[i] = static_cast<std::uint32_t>(std::max(0, integer(radios_[i])));
   return snapshot;
+}
+
+protocol::CockpitSystems SimulatorCockpit::captureSystems() const {
+  protocol::CockpitSystems systems;
+  for (std::size_t i = 0; i < standbyRadios_.size(); ++i)
+    systems.standbyRadios[i] = static_cast<std::uint32_t>(std::max(0, integer(standbyRadios_[i])));
+  systems.headingBugDeg = std::clamp(scalar(headingBug_), 0.0F, 360.0F);
+  systems.altitudeTargetFt = std::clamp(scalar(altitudeTarget_), -2000.0F, 100000.0F);
+  systems.verticalSpeedTargetFpm = std::clamp(scalar(verticalSpeedTarget_), -20000.0F, 20000.0F);
+  systems.barometerInHg = barometer_ ? std::clamp(scalar(barometer_), 20.0F, 35.0F) : 29.92F;
+  systems.speedbrakeHandle = std::clamp(scalar(speedbrake_), -0.5F, 1.0F);
+  systems.switches = (firstInt(generator_) ? 1u : 0u) | (integer(pitotHeat_) ? 2u : 0u);
+  systems.fuelSelector = static_cast<std::uint32_t>(std::clamp(integer(fuelSelector_), 0, 5));
+  systems.transponderMode = static_cast<std::uint32_t>(std::clamp(integer(transponderMode_), 0, 7));
+  return systems;
 }
 
 protocol::FlightControls SimulatorCockpit::controls() const {
@@ -139,7 +185,7 @@ protocol::FlightControls SimulatorCockpit::controls() const {
 
 bool SimulatorCockpit::beginGuest(const protocol::AircraftState& pose) {
   if (saved_ || !canMirror()) return false;
-  saved_ = capture(pose);
+  saved_ = SavedFlight{capture(pose), captureSystems()};
   if (physics_.setArrayItem("sim/operation/override/override_planepath", 0, 1)) return true;
   saved_.reset();
   return false;
@@ -160,7 +206,7 @@ void SimulatorCockpit::applyPose(const protocol::AircraftState& pose) {
     set(velocity_[i], i == 2 ? -pose.linearVelocityMps[i] : pose.linearVelocityMps[i]);
 }
 
-void SimulatorCockpit::applySystems(const protocol::CockpitSnapshot& snapshot) {
+void SimulatorCockpit::applyInstruments(const protocol::CockpitSnapshot& snapshot, bool guestFlying) {
   set(indicated_, snapshot.indicatedAirspeed);
   set(trueAir_, snapshot.trueAirspeed);
   set(vs_, snapshot.verticalSpeedFpm);
@@ -168,8 +214,11 @@ void SimulatorCockpit::applySystems(const protocol::CockpitSnapshot& snapshot) {
   set(parking_, snapshot.parkingBrake);
   set(gear_, static_cast<int>((snapshot.switches & 4) != 0));
   set(avionics_, static_cast<int>((snapshot.switches & 1) != 0));
-  int battery = (snapshot.switches & 2) != 0;
-  if (writable(battery_)) XPLMSetDatavi(battery_, &battery, 0, 1);
+  setFirst(battery_, (snapshot.switches & 2) != 0);
+  if (!guestFlying && writable(mixture_)) {
+    float mixture = snapshot.mixture;
+    XPLMSetDatavf(mixture_, &mixture, 0, 1);
+  }
   for (std::size_t i = 0; i < lights_.size(); ++i)
     set(lights_[i], static_cast<int>((snapshot.pose.lightBits & (1u << i)) != 0));
   for (std::size_t i = 0; i < radios_.size(); ++i) {
@@ -177,10 +226,27 @@ void SimulatorCockpit::applySystems(const protocol::CockpitSnapshot& snapshot) {
   }
 }
 
-void SimulatorCockpit::mirror(const protocol::CockpitSnapshot& snapshot) {
+void SimulatorCockpit::mirror(const protocol::CockpitSnapshot& snapshot, bool guestFlying) {
   if (!physics_.active()) return;
   applyPose(snapshot.pose);
-  applySystems(snapshot);
+  applyInstruments(snapshot, guestFlying);
+}
+
+void SimulatorCockpit::mirrorSystems(const protocol::CockpitSystems& systems) {
+  if (!physics_.active()) return;
+  systemsMirrored_ = true;
+  for (std::size_t i = 0; i < standbyRadios_.size(); ++i) {
+    if (systems.standbyRadios[i] != 0) set(standbyRadios_[i], static_cast<int>(systems.standbyRadios[i]));
+  }
+  set(headingBug_, systems.headingBugDeg);
+  set(altitudeTarget_, systems.altitudeTargetFt);
+  set(verticalSpeedTarget_, systems.verticalSpeedTargetFpm);
+  set(barometer_, systems.barometerInHg);
+  set(speedbrake_, systems.speedbrakeHandle);
+  setFirst(generator_, (systems.switches & 1) != 0);
+  set(pitotHeat_, static_cast<int>((systems.switches & 2) != 0));
+  set(fuelSelector_, static_cast<int>(systems.fuelSelector));
+  set(transponderMode_, static_cast<int>(systems.transponderMode));
 }
 
 bool SimulatorCockpit::applyControls(const protocol::FlightControls& remote, float blend) {
@@ -224,11 +290,13 @@ void SimulatorCockpit::returnControls() { input_.restore(); }
 void SimulatorCockpit::restore(bool restorePose) {
   returnControls();
   if (saved_ && physics_.active() && restorePose) {
-    applyPose(saved_->pose);
-    applySystems(*saved_);
+    applyPose(saved_->snapshot.pose);
+    applyInstruments(saved_->snapshot, false);
+    if (systemsMirrored_) mirrorSystems(saved_->systems);
   }
   physics_.restore();
   saved_.reset();
+  systemsMirrored_ = false;
 }
 
 bool SimulatorCockpit::applyCommand(protocol::CockpitCommand id) {

@@ -21,6 +21,7 @@ enum class MessageKind : std::uint8_t {
   SessionControl = 6,
   Ping = 7,
   Pong = 8,
+  SystemsSnapshot = 9,
 };
 
 struct Packet {
@@ -83,6 +84,18 @@ enum class CockpitCommand : std::uint16_t {
   StrobeToggle,
   LandingLightsToggle,
   TaxiLightsToggle,
+  GeneratorToggle,
+  PitotHeatToggle,
+  Com1Swap,
+  Com2Swap,
+  Nav1Swap,
+  Nav2Swap,
+  HeadingDown,
+  HeadingUp,
+  AltitudeDown,
+  AltitudeUp,
+  BarometerDown,
+  BarometerUp,
 };
 
 }

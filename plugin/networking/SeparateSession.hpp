@@ -47,9 +47,11 @@ class SeparateSession {
   BoundedQueue<TimedCockpitPacket> commandsOut_{32};
   BoundedQueue<TimedCockpitPacket> controlsOut_{1};
   BoundedQueue<TimedCockpitPacket> stateOut_{1};
+  BoundedQueue<TimedCockpitPacket> systemsOut_{1};
   BoundedQueue<TimedCockpitPacket> commandsIn_{32};
   BoundedQueue<TimedCockpitPacket> controlsIn_{1};
   BoundedQueue<TimedCockpitPacket> stateIn_{4};
+  BoundedQueue<TimedCockpitPacket> systemsIn_{1};
   mutable std::mutex viewMutex_;
   SessionView view_;
   std::jthread worker_;

@@ -22,6 +22,8 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit) {
   std::array<std::uint32_t, 5> sequence{};
   bool wasActive = false;
   bool reportedLeave = false;
+  bool reportedSystems = false;
+  bool triedPitot = false;
   bool ownershipReported = false;
   bool requestedInvite = false;
   Clock::time_point activeSince{};
@@ -61,6 +63,12 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit) {
                  cockpitId(packet->payload) == link.id() &&
                  decodeCockpitSnapshot(std::span<const std::byte>(packet->payload).subspan(4))) {
         signal(link.guestReady(now));
+      } else if (packet->kind == MessageKind::SystemsSnapshot && !reportedSystems &&
+                 link.phase() == Phase::Guest && cockpitId(packet->payload) == link.id() &&
+                 packet->ownershipEpoch == link.epoch() &&
+                 decodeCockpitSystems(std::span<const std::byte>(packet->payload).subspan(4))) {
+        reportedSystems = true;
+        std::cout << "COCKPIT_SYSTEMS_RECEIVED" << std::endl;
       }
     }
     if (link.active() && !wasActive) {
@@ -72,6 +80,11 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit) {
       ownershipReported = true;
       std::cout << "COCKPIT_FIXTURE_CONTROLS" << std::endl;
       const std::array body{static_cast<std::byte>(CockpitCommand::FlapsDown)};
+      transmit(Channel::CockpitCommands, cockpitPacket(MessageKind::CockpitCommand, link.id(), link.epoch(), body));
+    }
+    if (reportedSystems && !triedPitot && link.phase() == Phase::Guest && now - activeSince >= 250ms) {
+      triedPitot = true;
+      const std::array body{static_cast<std::byte>(CockpitCommand::PitotHeatToggle)};
       transmit(Channel::CockpitCommands, cockpitPacket(MessageKind::CockpitCommand, link.id(), link.epoch(), body));
     }
     if (wasActive && link.phase() == Phase::Independent && !reportedLeave) {
@@ -102,6 +115,19 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit) {
       snapshot.radios = {123450, 124000, 11300, 11010, 1200};
       transmit(Channel::Snapshots, cockpitPacket(MessageKind::StateSnapshot, link.id(), link.epoch(),
                                                  encodeCockpitSnapshot(snapshot)));
+    }
+    if (link.phase() == Phase::Host) {
+      CockpitSystems systems;
+      systems.standbyRadios = {122800, 123900, 11150, 11520};
+      systems.headingBugDeg = 88;
+      systems.altitudeTargetFt = 4200;
+      systems.verticalSpeedTargetFpm = 600;
+      systems.barometerInHg = 30.14F;
+      systems.switches = 2;
+      systems.fuelSelector = 4;
+      systems.transponderMode = 3;
+      transmit(Channel::Snapshots, cockpitPacket(MessageKind::SystemsSnapshot, link.id(), link.epoch(),
+                                                 encodeCockpitSystems(systems)));
     }
     if (link.phase() == Phase::Guest && link.guestFlying()) {
       FlightControls controls;

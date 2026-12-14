@@ -129,6 +129,9 @@ void SharedFlight::handle(network::TimedCockpitPacket message, Link::Time now) {
     lastSnapshot_ = now;
     pose_.push({message.receivedAt, snapshot->pose});
     snapshot_ = std::move(snapshot);
+  } else if (packet.kind == Kind::SystemsSnapshot && link_.phase() == Phase::Guest &&
+             now - message.receivedAt <= 500ms) {
+    if (auto systems = protocol::decodeCockpitSystems(body)) simulator_.mirrorSystems(*systems);
   } else if (packet.kind == Kind::FlightControls && now - message.receivedAt <= 250ms &&
              link_.acceptsRemoteControls(id, packet.ownershipEpoch)) {
     if (auto controls = protocol::decodeFlightControls(body)) {
@@ -175,10 +178,15 @@ void SharedFlight::update(const network::SessionView& session,
     if (!payload.empty()) transport_.sendCockpit(
         protocol::cockpitPacket(Kind::StateSnapshot, link_.id(), link_.epoch(), payload), generation_);
   }
+  if (link_.phase() == Phase::Host && now >= nextSystems_) {
+    nextSystems_ = now + 100ms;
+    const auto payload = protocol::encodeCockpitSystems(simulator_.captureSystems());
+    transport_.sendCockpit(protocol::cockpitPacket(Kind::SystemsSnapshot, link_.id(), link_.epoch(), payload), generation_);
+  }
 
   if (simulator_.mirroring() && snapshot_) {
     if (auto view = pose_.sample(now)) snapshot_->pose = std::move(*view);
-    simulator_.mirror(*snapshot_);
+    simulator_.mirror(*snapshot_, link_.guestFlying());
   }
   if (link_.phase() == Phase::Guest && link_.guestFlying() && now >= nextControls_) {
     nextControls_ = now + 25ms;

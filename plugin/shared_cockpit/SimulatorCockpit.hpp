@@ -17,9 +17,11 @@ class SimulatorCockpit {
   [[nodiscard]] std::string airframe() const;
   [[nodiscard]] bool canMirror() const;
   protocol::CockpitSnapshot capture(const protocol::AircraftState& pose) const;
+  protocol::CockpitSystems captureSystems() const;
   protocol::FlightControls controls() const;
   bool beginGuest(const protocol::AircraftState& pose);
-  void mirror(const protocol::CockpitSnapshot& snapshot);
+  void mirror(const protocol::CockpitSnapshot& snapshot, bool guestFlying = false);
+  void mirrorSystems(const protocol::CockpitSystems& systems);
   bool applyControls(const protocol::FlightControls& controls, float blend);
   void returnControls();
   void restore(bool restorePose);
@@ -30,16 +32,25 @@ class SimulatorCockpit {
 
  private:
   void applyPose(const protocol::AircraftState& pose);
-  void applySystems(const protocol::CockpitSnapshot& snapshot);
+  void applyInstruments(const protocol::CockpitSnapshot& snapshot, bool guestFlying);
+
+  struct SavedFlight {
+    protocol::CockpitSnapshot snapshot;
+    protocol::CockpitSystems systems;
+  };
 
   XPLMDataRef airframe_{}, quaternion_{}, indicated_{}, trueAir_{}, vs_{};
   XPLMDataRef flap_{}, parking_{}, gear_{}, avionics_{}, battery_{}, thrust_{}, throttle_{}, mixture_{}, prop_{}, engines_{};
+  XPLMDataRef headingBug_{}, altitudeTarget_{}, verticalSpeedTarget_{}, barometer_{}, speedbrake_{};
+  XPLMDataRef generator_{}, pitotHeat_{}, fuelSelector_{}, transponderMode_{};
   std::array<XPLMDataRef, 3> position_{}, attitude_{}, velocity_{}, yoke_{}, trim_{};
   std::array<XPLMDataRef, 2> brakes_{};
   std::array<XPLMDataRef, 5> lights_{}, radios_{};
+  std::array<XPLMDataRef, 4> standbyRadios_{};
   std::vector<CommandBinding> commands_;
   OverrideGuard physics_, input_;
-  std::optional<protocol::CockpitSnapshot> saved_;
+  std::optional<SavedFlight> saved_;
+  bool systemsMirrored_{};
   protocol::FlightControls startControls_;
 };
 }

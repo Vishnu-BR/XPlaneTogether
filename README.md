@@ -20,6 +20,8 @@ Install the preview on both computers. Start a Separate Aircraft session with bo
 3. The guest can select **Request controls** and the host can select **Offer controls**. The guest can then **Accept controls** or **Decline controls**. While flying, the guest can **Return controls**. The host can use **Host emergency reclaim** at any time during a shared flight. These actions can also be bound in X-Plane's keyboard settings.
 4. Either player can select **Decline / Leave cockpit** to restore the guest's parked flight and return to Separate Aircraft over the existing connection.
 
+The expanded systems preview also mirrors standby COM/NAV frequencies, selected autopilot targets, pilot barometer, speedbrake handle, generator 1, pilot pitot heat, fuel selector, and transponder mode. Shared system commands cover selected stock controls such as radio swaps, heading and altitude adjustments, and pitot heat.
+
 See [TEST_RESULTS.md](TEST_RESULTS.md) for results and [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for preview limits.
 
 Build on macOS:

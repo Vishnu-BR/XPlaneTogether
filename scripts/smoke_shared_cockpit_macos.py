@@ -16,9 +16,17 @@ class CockpitSimulator(Simulator):
         return self.api(f"/datarefs/{dataref['id']}/value")["data"]
 
 
-def verify_host(simulator, peer):
+def verify_host(simulator, peer, systems):
+    pitot = "sim/cockpit2/ice/ice_pitot_heat_on_pilot"
+    original_pitot = simulator.dataref(pitot) if systems else None
     simulator.command("cockpit_invite")
     peer.expect("COCKPIT_FIXTURE_ACTIVE", 14)
+    if systems:
+        peer.expect("COCKPIT_SYSTEMS_RECEIVED", 10)
+        eventually(lambda: simulator.dataref(pitot) != original_pitot, 8, "guest pitot command on the host")
+        simulator.activate("sim/ice/pitot_heat0_tog")
+        eventually(lambda: simulator.dataref(pitot) == original_pitot, 8, "host pitot switch restored")
+        print("PASS X-Plane host: sent extended systems and executed the guest's pitot switch command", flush=True)
     simulator.command("cockpit_controls")
     peer.expect("COCKPIT_FIXTURE_CONTROLS", 10)
     overrides = ("sim/operation/override/override_joystick",
@@ -36,13 +44,25 @@ def verify_host(simulator, peer):
     print("PASS X-Plane host: guest pitch drove host, emergency reclaim and peer loss released controls", flush=True)
 
 
-def verify_guest(simulator, peer):
+def verify_guest(simulator, peer, systems, connection_loss):
     peer.expect("COCKPIT_FIXTURE_INVITED", 10)
     path = "sim/operation/override/override_planepath"
     latitude = "sim/flightmodel/position/latitude"
     radio = "sim/cockpit2/radios/actuators/com1_frequency_hz_833"
     starting_latitude = simulator.dataref(latitude)
     starting_radio = simulator.dataref(radio)
+    settings = {
+        "sim/cockpit2/radios/actuators/com1_standby_frequency_hz_833": 122800,
+        "sim/cockpit2/autopilot/heading_dial_deg_mag_pilot": 88,
+        "sim/cockpit2/autopilot/altitude_dial_ft": 4200,
+        "sim/cockpit2/gauges/actuators/barometer_setting_in_hg_pilot": 30.14,
+        "sim/cockpit2/ice/ice_pitot_heat_on_pilot": 1,
+        "sim/cockpit2/radios/actuators/transponder_mode": 3,
+    }
+    original_settings = {ref: simulator.dataref(ref) for ref in settings} if systems else {}
+
+    def read_settings(values):
+        return all(abs(simulator.dataref(ref) - target) < 0.02 for ref, target in values.items())
     if simulator.dataref(path)[0] != 0:
         raise RuntimeError("Simulator already has a player-aircraft position override")
     simulator.command("cockpit_accept")
@@ -50,19 +70,31 @@ def verify_guest(simulator, peer):
     eventually(lambda: simulator.dataref(path)[0] == 1 and simulator.dataref(radio) == 123450
                and abs(simulator.dataref(latitude) - starting_latitude) > 0.00008,
                8, "guest aircraft and COM1 to follow the host")
+    if systems:
+        eventually(lambda: read_settings(settings), 8, "standby radio, AP targets, barometer, pitot and transponder to mirror")
     leave_start = simulator.log_path.stat().st_size
-    simulator.command("cockpit_leave")
-    peer.expect("COCKPIT_FIXTURE_LEFT", 10)
+    if connection_loss:
+        peer.close()
+    else:
+        simulator.command("cockpit_leave")
+        peer.expect("COCKPIT_FIXTURE_LEFT", 10)
     eventually(lambda: simulator.dataref(path)[0] == 0 and
                simulator.dataref(radio) == starting_radio and
                abs(simulator.dataref(latitude) - starting_latitude) < 0.00004,
                8, "guest position, COM1 and override to be restored on leave")
-    eventually(lambda: "Remote XPMP2 aircraft instanced for C172" in simulator.log_since(leave_start),
-               12, "Separate Aircraft traffic to return without reconnecting")
-    print("PASS X-Plane guest: position and COM1 mirrored and restored, separate traffic returned", flush=True)
+    if systems:
+        eventually(lambda: read_settings(original_settings), 8, "original guest cockpit settings to be restored")
+    if connection_loss:
+        print("PASS X-Plane guest: original position, override and cockpit settings restored on peer loss", flush=True)
+    else:
+        eventually(lambda: "Remote XPMP2 aircraft instanced for C172" in simulator.log_since(leave_start),
+                   12, "Separate Aircraft traffic to return without reconnecting")
+        print("PASS X-Plane guest: position and COM1 mirrored and restored, separate traffic returned", flush=True)
+        if systems:
+            print("PASS X-Plane guest: extended cockpit settings mirrored and restored", flush=True)
 
 
-def smoke(simulator, binary, role):
+def smoke(simulator, binary, role, systems):
     start = simulator.log_path.stat().st_size
     original = clipboard()
     codes = set()
@@ -81,9 +113,9 @@ def smoke(simulator, binary, role):
         eventually(lambda: "Remote XPMP2 aircraft instanced for C172" in simulator.log_since(start),
                    12, "separate C172 traffic to reach X-Plane")
         if role == "host":
-            verify_host(simulator, peer)
+            verify_host(simulator, peer, systems)
         else:
-            verify_guest(simulator, peer)
+            verify_guest(simulator, peer, systems, role == "guest-loss")
     finally:
         try:
             peer.close()
@@ -101,12 +133,13 @@ def main():
     parser.add_argument("log", type=Path, help="Log.txt from a running X-Plane flight")
     parser.add_argument("tester", type=Path, help="path to XPlaneTogether-NetworkTester")
     parser.add_argument("--port", type=int, default=8086)
-    parser.add_argument("--role", choices=("host", "guest", "both"), default="both")
+    parser.add_argument("--role", choices=("host", "guest", "guest-loss", "both"), default="both")
+    parser.add_argument("--systems", action="store_true", help="also exercise the extended cockpit systems")
     args = parser.parse_args()
     simulator = CockpitSimulator(args.log, args.port)
     roles = ("host", "guest") if args.role == "both" else (args.role,)
     for role in roles:
-        smoke(simulator, args.tester.resolve(), role)
+        smoke(simulator, args.tester.resolve(), role, args.systems)
 
 
 if __name__ == "__main__":
