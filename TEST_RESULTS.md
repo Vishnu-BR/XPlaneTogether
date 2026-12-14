@@ -5,6 +5,7 @@
 - The macOS ARM64 and Windows x64 builds completed and the macOS core suite passed 24/24 cases.
 - In the live stock steam-gauge C172 on macOS with a local fixture peer, the monitoring guest tuned COM1 and NAV2, entered transponder code 4625 in one burst, and selected standby. The host aircraft applied the commands with its joystick override still clear.
 - In the other simulator role, the guest's stock GNS knob commands selected COM1 and NAV2 based on the guest's local tuning focus. The host fixture received the commands in order, and corrected radio and transponder values appeared in the guest's simulator. Leaving restored the guest's previous settings and Separate Aircraft traffic.
+- With the matching plugin and tester from the new Mac release, guest recovery passed again during a fixture climb. A fresh Separate Aircraft host session then passed immediately after reloading the flight, and the simulator join role also passed. Both roles rendered and removed XPMP2 traffic.
 - Windows execution, two-simulator cockpit operation, the GPS navigation pages, and aircraft-specific avionics remain pending.
 
 ## 2026-12-14 Stock aircraft matching preview
