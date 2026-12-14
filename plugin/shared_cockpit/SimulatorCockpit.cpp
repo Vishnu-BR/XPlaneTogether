@@ -1,6 +1,9 @@
 #include "shared_cockpit/SimulatorCockpit.hpp"
 
+#include "aircraft_profiles/AircraftProfile.hpp"
+
 #include <XPLMGraphics.h>
+#include <XPLMPlanes.h>
 
 #include <algorithm>
 #include <cmath>
@@ -121,9 +124,21 @@ std::string SimulatorCockpit::airframe() const {
   XPLMGetDatab(airframe_, value, 0, sizeof(value) - 1);
   std::string path(value);
   std::replace(path.begin(), path.end(), '\\', '/');
-  if (!path.starts_with("Aircraft/Laminar Research/") || !path.ends_with(".acf") ||
-      path.size() > 160 || path.find("..") != std::string::npos) return {};
-  return path;
+  return aircraft::isStockAirframe(path) ? path : std::string{};
+}
+
+std::optional<std::string> SimulatorCockpit::groundFlightConfig(std::string_view airframe,
+                                                                const protocol::AircraftState& position) const {
+  if (!XPLMFindSymbol("XPLMInitFlight")) return std::nullopt;
+  char root[512]{};
+  XPLMGetSystemPath(root);
+  return aircraft::parkedFlightConfig(root, airframe, position);
+}
+
+bool SimulatorCockpit::startGroundFlight(const std::string& config) const {
+  using InitFlight = XPLMInitResult(*)(const char*);
+  const auto start = reinterpret_cast<InitFlight>(XPLMFindSymbol("XPLMInitFlight"));
+  return start && start(config.c_str()) == xplm_Init_Success;
 }
 
 bool SimulatorCockpit::canMirror() const {
@@ -163,6 +178,15 @@ protocol::CockpitSystems SimulatorCockpit::captureSystems() const {
   return systems;
 }
 
+SimulatorCockpit::SavedFlight SimulatorCockpit::saveFlight(const protocol::AircraftState& pose) const {
+  return {capture(pose), captureSystems()};
+}
+
+void SimulatorCockpit::restoreSettings(const SavedFlight& saved) {
+  applyInstruments(saved.snapshot, false, true);
+  applySystems(saved.systems, true);
+}
+
 protocol::FlightControls SimulatorCockpit::controls() const {
   protocol::FlightControls controls;
   controls.pitch = std::clamp(scalar(yoke_[0]), -1.0F, 1.0F);
@@ -185,7 +209,7 @@ protocol::FlightControls SimulatorCockpit::controls() const {
 
 bool SimulatorCockpit::beginGuest(const protocol::AircraftState& pose) {
   if (saved_ || !canMirror()) return false;
-  saved_ = SavedFlight{capture(pose), captureSystems()};
+  saved_ = saveFlight(pose);
   if (physics_.setArrayItem("sim/operation/override/override_planepath", 0, 1)) return true;
   saved_.reset();
   return false;
@@ -206,7 +230,7 @@ void SimulatorCockpit::applyPose(const protocol::AircraftState& pose) {
     set(velocity_[i], i == 2 ? -pose.linearVelocityMps[i] : pose.linearVelocityMps[i]);
 }
 
-void SimulatorCockpit::applyInstruments(const protocol::CockpitSnapshot& snapshot, bool guestFlying) {
+void SimulatorCockpit::applyInstruments(const protocol::CockpitSnapshot& snapshot, bool guestFlying, bool restoring) {
   set(indicated_, snapshot.indicatedAirspeed);
   set(trueAir_, snapshot.trueAirspeed);
   set(vs_, snapshot.verticalSpeedFpm);
@@ -222,7 +246,7 @@ void SimulatorCockpit::applyInstruments(const protocol::CockpitSnapshot& snapsho
   for (std::size_t i = 0; i < lights_.size(); ++i)
     set(lights_[i], static_cast<int>((snapshot.pose.lightBits & (1u << i)) != 0));
   for (std::size_t i = 0; i < radios_.size(); ++i) {
-    if (i == 4 || snapshot.radios[i] != 0) set(radios_[i], static_cast<int>(snapshot.radios[i]));
+    if (restoring || i == 4 || snapshot.radios[i] != 0) set(radios_[i], static_cast<int>(snapshot.radios[i]));
   }
 }
 
@@ -235,8 +259,13 @@ void SimulatorCockpit::mirror(const protocol::CockpitSnapshot& snapshot, bool gu
 void SimulatorCockpit::mirrorSystems(const protocol::CockpitSystems& systems) {
   if (!physics_.active()) return;
   systemsMirrored_ = true;
+  applySystems(systems, false);
+}
+
+void SimulatorCockpit::applySystems(const protocol::CockpitSystems& systems, bool restoring) {
   for (std::size_t i = 0; i < standbyRadios_.size(); ++i) {
-    if (systems.standbyRadios[i] != 0) set(standbyRadios_[i], static_cast<int>(systems.standbyRadios[i]));
+    if (restoring || systems.standbyRadios[i] != 0)
+      set(standbyRadios_[i], static_cast<int>(systems.standbyRadios[i]));
   }
   set(headingBug_, systems.headingBugDeg);
   set(altitudeTarget_, systems.altitudeTargetFt);
@@ -291,8 +320,8 @@ void SimulatorCockpit::restore(bool restorePose) {
   returnControls();
   if (saved_ && physics_.active() && restorePose) {
     applyPose(saved_->snapshot.pose);
-    applyInstruments(saved_->snapshot, false);
-    if (systemsMirrored_) mirrorSystems(saved_->systems);
+    applyInstruments(saved_->snapshot, false, true);
+    if (systemsMirrored_) applySystems(saved_->systems, true);
   }
   physics_.restore();
   saved_.reset();

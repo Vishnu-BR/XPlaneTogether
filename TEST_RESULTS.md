@@ -1,11 +1,16 @@
 # Test results
 
+## 2026-12-14 Stock aircraft matching preview
+
+- Built for macOS ARM64 and Windows x64. The macOS core suite passed 23/23 cases. Matching tests cover stock path resolution, missing files, unsafe paths, the cold and parked requirement, and the bounded load deadline.
+- Added a simulator check for matching the steam-gauge C172 from a parked C172 G1000 and returning to the original variant. The latest package still needs this live check after the simulator reloads.
+
 ## 2026-12-14 Expanded cockpit systems preview
 
 - macOS ARM64 and Windows x64 release builds completed. The core suite passed 21/21 cases on macOS, including extended system snapshot validation.
 - The macOS network tester extracted from this ZIP passed both local test modes. The separate session test exchanged 119 aircraft updates in each direction and detected disconnect at both ends.
-- The stock C172 SP exposed the six datarefs used by the extended smoke test for COM1 standby, heading bug, altitude target, pilot barometer, pilot pitot heat, and transponder mode. Live synchronization and restoration of these fields require restarting X-Plane with the expanded build.
-- A fixture climb after a parked entry and guest-side recovery on host loss are available through `scripts/smoke_shared_cockpit_macos.py --role guest-loss --systems --climb <Log.txt> <tester>`. This test still needs a simulator run.
+- On X-Plane 12.4.4-r2 on macOS, the exact expanded plugin ZIP mirrored and restored COM1 standby, heading bug, altitude target, pilot barometer, pilot pitot heat, and transponder mode with the local fixture. After ground entry, the guest followed the fixture's climb in altitude, pitch, and indicated airspeed. Killing the fixture restored the parked position, cockpit settings, and player physics.
+- The fixture rejected extended state from the packaged simulator host when the C172 reported an unset NAV1 standby value of `1`. With NAV1 temporarily tuned to a valid frequency and the fixture reporting events in order, the host sent extended settings, executed the guest's pitot switch command, and restored pilot input on reclaim and peer loss. The temporary NAV1 setting was restored. The matching preview now omits unset radio values when encoding snapshots.
 
 ## 2026-12-14 Shared Cockpit preview
 

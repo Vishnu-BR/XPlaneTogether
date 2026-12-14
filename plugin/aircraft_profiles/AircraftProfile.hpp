@@ -1,7 +1,11 @@
 #pragma once
 
+#include "protocol/Types.hpp"
+
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace xpt::aircraft {
@@ -17,4 +21,7 @@ struct AircraftProfile {
 std::vector<std::filesystem::path> discoverAircraft(const std::filesystem::path& aircraftRoot);
 std::string inferIcaoType(const std::filesystem::path& acfPath);
 AircraftProfile makeBaselineProfile(const std::filesystem::path& acfPath);
+bool isStockAirframe(std::string_view relativePath);
+std::optional<std::string> parkedFlightConfig(const std::filesystem::path& simRoot, std::string_view relativePath,
+                                               const protocol::AircraftState& position);
 }

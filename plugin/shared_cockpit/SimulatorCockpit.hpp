@@ -13,11 +13,21 @@ struct CommandBinding {
 
 class SimulatorCockpit {
  public:
+  struct SavedFlight {
+    protocol::CockpitSnapshot snapshot;
+    protocol::CockpitSystems systems;
+  };
+
   SimulatorCockpit();
   [[nodiscard]] std::string airframe() const;
   [[nodiscard]] bool canMirror() const;
   protocol::CockpitSnapshot capture(const protocol::AircraftState& pose) const;
   protocol::CockpitSystems captureSystems() const;
+  [[nodiscard]] SavedFlight saveFlight(const protocol::AircraftState& pose) const;
+  void restoreSettings(const SavedFlight& saved);
+  [[nodiscard]] std::optional<std::string> groundFlightConfig(std::string_view airframe,
+                                                             const protocol::AircraftState& position) const;
+  bool startGroundFlight(const std::string& config) const;
   protocol::FlightControls controls() const;
   bool beginGuest(const protocol::AircraftState& pose);
   void mirror(const protocol::CockpitSnapshot& snapshot, bool guestFlying = false);
@@ -32,12 +42,8 @@ class SimulatorCockpit {
 
  private:
   void applyPose(const protocol::AircraftState& pose);
-  void applyInstruments(const protocol::CockpitSnapshot& snapshot, bool guestFlying);
-
-  struct SavedFlight {
-    protocol::CockpitSnapshot snapshot;
-    protocol::CockpitSystems systems;
-  };
+  void applyInstruments(const protocol::CockpitSnapshot& snapshot, bool guestFlying, bool restoring = false);
+  void applySystems(const protocol::CockpitSystems& systems, bool restoring);
 
   XPLMDataRef airframe_{}, quaternion_{}, indicated_{}, trueAir_{}, vs_{};
   XPLMDataRef flap_{}, parking_{}, gear_{}, avionics_{}, battery_{}, thrust_{}, throttle_{}, mixture_{}, prop_{}, engines_{};

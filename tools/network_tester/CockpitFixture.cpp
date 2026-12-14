@@ -23,6 +23,7 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool cl
   std::array<std::uint32_t, 5> sequence{};
   bool wasActive = false;
   bool reportedLeave = false;
+  bool receivedSystems = false;
   bool reportedSystems = false;
   bool triedPitot = false;
   bool ownershipReported = false;
@@ -64,18 +65,21 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool cl
                  cockpitId(packet->payload) == link.id() &&
                  decodeCockpitSnapshot(std::span<const std::byte>(packet->payload).subspan(4))) {
         signal(link.guestReady(now));
-      } else if (packet->kind == MessageKind::SystemsSnapshot && !reportedSystems &&
+      } else if (packet->kind == MessageKind::SystemsSnapshot && !receivedSystems &&
                  link.phase() == Phase::Guest && cockpitId(packet->payload) == link.id() &&
                  packet->ownershipEpoch == link.epoch() &&
                  decodeCockpitSystems(std::span<const std::byte>(packet->payload).subspan(4))) {
-        reportedSystems = true;
-        std::cout << "COCKPIT_SYSTEMS_RECEIVED" << std::endl;
+        receivedSystems = true;
       }
     }
     if (link.active() && !wasActive) {
       activeSince = now;
       wasActive = true;
       std::cout << "COCKPIT_FIXTURE_ACTIVE" << std::endl;
+    }
+    if (receivedSystems && !reportedSystems) {
+      reportedSystems = true;
+      std::cout << "COCKPIT_SYSTEMS_RECEIVED" << std::endl;
     }
     if (link.guestFlying() && !ownershipReported) {
       ownershipReported = true;

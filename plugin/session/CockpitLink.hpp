@@ -6,7 +6,7 @@
 
 namespace xpt::session {
 enum class CockpitPhase {
-  Independent, InviteSent, InviteReceived, HostPreparing, GuestPreparing, GuestReady, Host, Guest
+  Independent, InviteSent, InviteReceived, GuestLoading, HostPreparing, GuestPreparing, GuestReady, Host, Guest
 };
 
 // Simulator-independent peer agreement. X-Plane reports guest readiness after applying the first snapshot.
@@ -18,6 +18,7 @@ class CockpitLink {
 
   std::optional<Signal> invite(std::uint32_t id, std::string airframe, Time now);
   std::optional<Signal> answer(bool accept, Time now);
+  std::optional<Signal> loadAircraft(Time now);
   std::optional<Signal> guestReady(Time now);
   std::optional<Signal> receive(const Signal& message, Time now);
   std::optional<Signal> leave();
@@ -58,5 +59,6 @@ class CockpitLink {
   bool offered_{};
   bool requested_{};
   bool accepted_{};
+  bool loadingExtensionUsed_{};
 };
 }

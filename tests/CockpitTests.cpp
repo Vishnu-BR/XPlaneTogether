@@ -91,6 +91,32 @@ TEST_CASE("shared cockpit times out and ignores other cockpit IDs") {
   REQUIRE(pair.guest.phase() == CockpitPhase::Independent);
 }
 
+TEST_CASE("a parked aircraft match pauses consent and extends the host invite once") {
+  Pair pair;
+  pair.invite();
+  auto loading = pair.guest.loadAircraft(pair.time + 10s);
+  REQUIRE(loading);
+  REQUIRE(loading->verb == CockpitVerb::LoadingAircraft);
+  REQUIRE(pair.guest.phase() == CockpitPhase::GuestLoading);
+  REQUIRE(!pair.guest.receivingPose());
+  REQUIRE(!pair.host.receive(*loading, pair.time + 11s));
+  REQUIRE(!pair.host.receive(*loading, pair.time + 45s));
+  REQUIRE(!pair.host.tick(pair.time + 60s));
+  auto accepted = pair.guest.answer(true, pair.time + 60s);
+  REQUIRE(accepted);
+  REQUIRE(!pair.host.receive(*accepted, pair.time + 60s));
+  REQUIRE(pair.host.phase() == CockpitPhase::HostPreparing);
+
+  Pair stalled;
+  stalled.invite();
+  const auto stalledLoad = stalled.guest.loadAircraft(stalled.time + 10s);
+  REQUIRE(stalledLoad);
+  stalled.host.receive(*stalledLoad, stalled.time + 11s);
+  stalled.host.receive(*stalledLoad, stalled.time + 50s);
+  REQUIRE(stalled.host.tick(stalled.time + 102s));
+  REQUIRE(stalled.guest.tick(stalled.time + 102s));
+}
+
 TEST_CASE("declining a control handoff keeps both pilots in shared cockpit") {
   Pair pair;
   pair.connect();
@@ -155,6 +181,10 @@ TEST_CASE("extended cockpit systems round trip and reject out-of-range inputs") 
   systems.transponderMode = 8;
   REQUIRE(!decodeCockpitSystems(encodeCockpitSystems(systems)));
   systems.transponderMode = 3;
-  systems.standbyRadios[2] = 122800;
-  REQUIRE(!decodeCockpitSystems(encodeCockpitSystems(systems)));
+  systems.standbyRadios[2] = 1;  // X-Plane's unset NAV standby value.
+  const auto withUnsetNav = decodeCockpitSystems(encodeCockpitSystems(systems));
+  REQUIRE(withUnsetNav);
+  REQUIRE(withUnsetNav->standbyRadios[2] == 0);
+  encoded[8] = std::byte{0xff};
+  REQUIRE(!decodeCockpitSystems(encoded));
 }

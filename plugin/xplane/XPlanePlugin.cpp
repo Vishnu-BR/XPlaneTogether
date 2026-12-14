@@ -36,6 +36,7 @@ struct PluginState {
   std::unique_ptr<xpt::ui::NativeWindow> window;
   xpt::shared_cockpit::OverrideGuard overrides;
 #if XPT_HAS_DATA_CHANNEL
+  XPLMFlightLoopID preflightLoop{};
   std::unique_ptr<xpt::network::SeparateSession> session;
   std::unique_ptr<xpt::shared_cockpit::SharedFlight> cockpit;
   std::unique_ptr<xpt::xplane::LocalAircraft> reader;
@@ -238,7 +239,8 @@ void updateWindow() {
   const bool response = phase == Phase::Connecting || phase == Phase::Connected;
   state.window->update(std::move(lines), enabled,
                        response ? "Copy response" : "Copy invitation",
-                       state.cockpit ? state.cockpit->transferLabel() : "Request controls");
+                       state.cockpit ? state.cockpit->transferLabel() : "Request controls",
+                       state.cockpit ? state.cockpit->acceptLabel() : "Accept cockpit invite");
 #else
   state.window->update({"Networking unavailable in this build"}, {}, "Copy invitation");
 #endif
@@ -280,6 +282,13 @@ void unregisterCommands() {
     XPLMUnregisterCommandHandler(state.commands[i], commandHandler, 1, i == 0 ? nullptr : &menuActions[i - 1]);
     state.commands[i] = nullptr;
   }
+}
+#endif
+
+#if XPT_HAS_DATA_CHANNEL
+float beforeFlightModel(float, float, int, void*) {
+  if (state.cockpit) state.cockpit->beforePhysics();
+  return -1.0F;
 }
 #endif
 
@@ -338,6 +347,8 @@ void disablePlugin() {
   if (state.flightLoop) XPLMDestroyFlightLoop(state.flightLoop);
   state.flightLoop = nullptr;
 #if XPT_HAS_DATA_CHANNEL
+  if (state.preflightLoop) XPLMDestroyFlightLoop(state.preflightLoop);
+  state.preflightLoop = nullptr;
   state.cockpit.reset();
   state.session.reset();
   state.reader.reset();
@@ -401,6 +412,13 @@ PLUGIN_API int XPluginEnable(void) {
     state.session = std::make_unique<xpt::network::SeparateSession>();
     state.reader = std::make_unique<xpt::xplane::LocalAircraft>();
     state.cockpit = std::make_unique<xpt::shared_cockpit::SharedFlight>(*state.session);
+    XPLMCreateFlightLoop_t preflight{};
+    preflight.structSize = sizeof(preflight);
+    preflight.phase = xplm_FlightLoop_Phase_BeforeFlightModel;
+    preflight.callbackFunc = beforeFlightModel;
+    state.preflightLoop = XPLMCreateFlightLoop(&preflight);
+    if (!state.preflightLoop) throw std::runtime_error("Could not create before-flight-model callback");
+    XPLMScheduleFlightLoop(state.preflightLoop, -1.0F, 1);
 #endif
 #if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2
     initModels();
@@ -426,10 +444,16 @@ PLUGIN_API void XPluginDisable(void) { disablePlugin(); }
 
 PLUGIN_API void XPluginReceiveMessage(XPLMPluginID, int message, void* parameter) {
   if (message == XPLM_MSG_PLANE_CRASHED || message == XPLM_MSG_AIRPLANE_COUNT_CHANGED ||
-      (message == XPLM_MSG_PLANE_LOADED && parameter == nullptr)) state.overrides.restore();
+      ((message == XPLM_MSG_PLANE_LOADED || message == XPLM_MSG_PLANE_UNLOADED) && parameter == nullptr))
+    state.overrides.restore();
 #if XPT_HAS_DATA_CHANNEL
-  if ((message == XPLM_MSG_PLANE_CRASHED || (message == XPLM_MSG_PLANE_LOADED && parameter == nullptr)) &&
-      state.cockpit) state.cockpit->reset(false);
-  if (message == XPLM_MSG_PLANE_LOADED && parameter == nullptr && state.reader) state.reader->reload();
+  if (message == XPLM_MSG_PLANE_CRASHED && state.cockpit) state.cockpit->reset(false);
+  if (message == XPLM_MSG_PLANE_UNLOADED && parameter == nullptr && state.cockpit) state.cockpit->aircraftUnloaded();
+  if (message == XPLM_MSG_PLANE_LOADED && parameter == nullptr) {
+    state.localAircraft.reset();
+    state.nextSample = {};
+    if (state.reader) state.reader->reload();
+    if (state.cockpit) state.cockpit->aircraftLoaded();
+  }
 #endif
 }

@@ -57,21 +57,16 @@ void SharedFlight::action(CockpitAction action) {
   notice_.clear();
   switch (action) {
     case CockpitAction::Invite:
-      if (link_.phase() != Phase::Independent) break;
+      if (link_.phase() != Phase::Independent || match_) break;
       if (!readyToJoin() || simulator_.airframe().empty()) {
-        notice_ = "Park the same stock aircraft at the same airport first.";
+        notice_ = "Park a stock aircraft near your peer first.";
         break;
       }
       if (++nextId_ == 0) ++nextId_;
       send(link_.invite(nextId_, simulator_.airframe(), now));
       break;
     case CockpitAction::Accept:
-      if (link_.phase() != Phase::InviteReceived) break;
-      if (!readyToJoin() || !simulator_.canMirror() || simulator_.airframe() != link_.airframe()) {
-        notice_ = "Load the exact aircraft variant, park near your peer, then accept.";
-        break;
-      }
-      send(link_.answer(true, now));
+      acceptInvite(now);
       break;
     case CockpitAction::Leave:
       send(link_.leave());
@@ -91,11 +86,115 @@ void SharedFlight::action(CockpitAction action) {
   }
 }
 
+void SharedFlight::acceptInvite(Link::Time now) {
+  if (link_.phase() != Phase::InviteReceived || match_) return;
+  if (!readyToJoin() || !simulator_.canMirror()) {
+    notice_ = "Park near your peer before accepting.";
+    return;
+  }
+  auto original = simulator_.airframe();
+  if (original == link_.airframe()) {
+    send(link_.answer(true, now));
+    return;
+  }
+  if (local_->engineBits != 0) {
+    notice_ = "Shut down your engines before loading the invited aircraft.";
+    return;
+  }
+  auto originalConfig = simulator_.groundFlightConfig(original, *local_);
+  auto targetConfig = simulator_.groundFlightConfig(link_.airframe(), *local_);
+  if (!originalConfig || !targetConfig) {
+    notice_ = "The matching stock aircraft is unavailable. Load the exact variant manually.";
+    return;
+  }
+  auto loading = link_.loadAircraft(now);
+  if (!loading) return;
+  match_ = AircraftMatch{std::move(original), link_.airframe(), std::move(*originalConfig), std::move(*targetConfig),
+                         simulator_.saveFlight(*local_)};
+  send(std::move(loading));
+}
+
+void SharedFlight::beforePhysics() {
+  if (!match_) return;
+  const bool returning = match_->stage == MatchStage::ReturnQueued;
+  if (!returning && match_->stage != MatchStage::Queued) return;
+  const auto airframe = simulator_.airframe();
+  if (returning && airframe != match_->target) {
+    match_.reset();
+    return;
+  }
+  if (!returning && (airframe != match_->original || !readyToJoin() || local_->engineBits != 0)) {
+    send(link_.leave());
+    match_.reset();
+    notice_ = "Aircraft matching stopped because your flight changed.";
+    return;
+  }
+  match_->stage = returning ? MatchStage::Returning : MatchStage::Loading;
+  match_->deadline = Clock::now() + 75s;
+  match_->loadObserved = false;
+  // The SDK can send a player-aircraft load message during the initialization call.
+  const auto config = returning ? match_->originalConfig : match_->targetConfig;
+  if (simulator_.startGroundFlight(config)) return;
+  match_.reset();
+  if (!returning) send(link_.leave());
+  notice_ = returning ? "X-Plane could not reload your original aircraft." : "X-Plane could not load the invited aircraft.";
+}
+
+void SharedFlight::aircraftLoaded() {
+  if (match_ && (match_->stage == MatchStage::Loading || match_->stage == MatchStage::Returning)) {
+    match_->loadObserved = true;
+  } else {
+    reset(false);
+  }
+}
+
+void SharedFlight::aircraftUnloaded() {
+  if (match_ && (match_->stage == MatchStage::Loading || match_->stage == MatchStage::Returning)) {
+    simulator_.restore(false);
+  } else {
+    reset(false);
+  }
+}
+
+void SharedFlight::updateMatch(Link::Time now) {
+  if (!match_ || (match_->stage != MatchStage::Loading && match_->stage != MatchStage::Returning)) return;
+  const auto airframe = simulator_.airframe();
+  const bool returning = match_->stage == MatchStage::Returning;
+  const auto& wanted = returning ? match_->original : match_->target;
+  if (match_->loadObserved && local_ && parked(*local_) && airframe == wanted) {
+    if (returning) {
+      simulator_.restoreSettings(match_->saved);
+      match_.reset();
+      notice_ = "Original parked aircraft restored.";
+    } else if (match_->returnAfterLoad || link_.phase() != Phase::GuestLoading) {
+      match_->stage = MatchStage::ReturnQueued;
+    } else if (readyToJoin() && simulator_.canMirror()) {
+      match_->stage = MatchStage::Matched;
+      send(link_.answer(true, now));
+      if (link_.phase() == Phase::Independent) recover();
+    } else if (now >= match_->deadline) {
+      send(link_.leave());
+      recover();
+      notice_ = "Your peer is no longer parked nearby. Restoring your original aircraft.";
+    }
+    return;
+  }
+  if (now < match_->deadline) return;
+  if (!returning) send(link_.leave());
+  if (match_ && !returning && airframe == match_->target) match_->stage = MatchStage::ReturnQueued;
+  else match_.reset();
+  notice_ = "The aircraft load did not finish.";
+}
+
 void SharedFlight::handle(network::TimedCockpitPacket message, Link::Time now) {
   const auto& packet = message.packet;
   if (packet.kind == Kind::SessionControl) {
     const auto signal = protocol::decodeCockpitSignal(packet);
     if (!signal) return;
+    if (signal->verb == Link::Verb::Invite && link_.phase() == Phase::Independent && match_) {
+      send(protocol::CockpitSignal{Link::Verb::Leave, signal->cockpit, signal->epoch, {}});
+      return;
+    }
     if (signal->verb == Link::Verb::Accept && signal->cockpit == link_.id() &&
         link_.phase() == Phase::InviteSent && (!readyToJoin() || simulator_.airframe() != link_.airframe())) {
       send(link_.leave());
@@ -154,9 +253,10 @@ void SharedFlight::update(const network::SessionView& session,
     generation_ = session.generation;
   }
   connected_ = session.phase == network::SessionPhase::Connected;
-  if (!connected_) return;
   local_ = local;
   remote_ = std::move(remote);
+  updateMatch(now);
+  if (!connected_) return;
   for (int i = 0; i < 32; ++i) {
     auto message = transport_.receiveCockpit();
     if (!message) break;
@@ -221,8 +321,13 @@ int SharedFlight::commandHandler(XPLMCommandRef command, XPLMCommandPhase phase,
   return 0;
 }
 
-void SharedFlight::recover() {
-  simulator_.restore(true);
+void SharedFlight::recover(bool restorePose) {
+  simulator_.restore(restorePose && !match_);
+  if (match_) {
+    if (!restorePose || match_->stage == MatchStage::Queued) match_.reset();
+    else if (match_->stage == MatchStage::Loading) match_->returnAfterLoad = true;
+    else if (match_->stage == MatchStage::Matched) match_->stage = MatchStage::ReturnQueued;
+  }
   snapshot_.reset();
   controls_.reset();
   pose_ = sync::AircraftInterpolator{65ms};
@@ -233,8 +338,7 @@ void SharedFlight::reset(bool restorePose) {
     if (auto message = link_.leave()) transport_.sendCockpit(protocol::encodeCockpitSignal(*message), generation_);
   }
   link_.reset();
-  simulator_.restore(restorePose);
-  recover();
+  recover(restorePose);
   local_.reset();
   remote_.reset();
   notice_.clear();
@@ -246,7 +350,7 @@ bool SharedFlight::mirrorsPeer() const { return simulator_.mirroring(); }
 std::array<bool, 6> SharedFlight::available() const {
   using P = Phase;
   const auto phase = link_.phase();
-  return {connected_ && phase == P::Independent, phase == P::InviteReceived, phase != P::Independent,
+  return {connected_ && phase == P::Independent && !match_, phase == P::InviteReceived && !match_, phase != P::Independent,
           (phase == P::Host && !link_.guestFlying() && !link_.transferPending()) ||
               (phase == P::Guest && (link_.guestFlying() || link_.transferPending() || !link_.controlsRequested())),
           phase == P::Host, phase == P::Guest && link_.transferPending()};
@@ -259,11 +363,19 @@ const char* SharedFlight::transferLabel() const {
   return "Request controls";
 }
 
+const char* SharedFlight::acceptLabel() const {
+  if (link_.phase() == Phase::InviteReceived && simulator_.airframe() != link_.airframe()) return "Load variant and join";
+  return "Accept cockpit invite";
+}
+
 std::string SharedFlight::status() const {
+  if (match_ && (match_->stage == MatchStage::ReturnQueued || match_->stage == MatchStage::Returning))
+    return "Shared cockpit: restoring your original aircraft";
   switch (link_.phase()) {
     case Phase::Independent: return "Shared cockpit: Separate Aircraft";
     case Phase::InviteSent: return "Shared cockpit: invitation sent";
     case Phase::InviteReceived: return "Shared cockpit invite: " + link_.airframe().substr(link_.airframe().rfind('/') + 1);
+    case Phase::GuestLoading: return "Shared cockpit: loading the invited aircraft";
     case Phase::HostPreparing: return "Shared cockpit: waiting for guest to apply aircraft state";
     case Phase::GuestPreparing: return "Shared cockpit: waiting for host aircraft state";
     case Phase::GuestReady: return "Shared cockpit: waiting for host confirmation";

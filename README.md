@@ -13,12 +13,12 @@ Place optional authorized OBJ8 CSL packages under `Resources/CSL` inside the plu
 
 ## Shared Cockpit preview
 
-Install the preview on both computers. Start a Separate Aircraft session with both players stopped on the ground within 1 km of each other in the same stock aircraft variant. The local simulator smoke test uses the stock Cessna 172 SP with steam gauges.
+Install the matching preview builds on both computers. Start a Separate Aircraft session with both players stopped on the ground within 1 km of each other. The local simulator smoke test uses the stock Cessna 172 SP with steam gauges.
 
-1. The player who will run the authoritative simulation selects **Invite to my cockpit**. The other player selects **Accept cockpit invite**.
+1. The player who will run the authoritative simulation selects **Invite to my cockpit**. The other player selects **Accept cockpit invite**. With different stock variants, the matching preview offers **Load variant and join** while the guest's engines are off. This starts a fresh parked flight in the requested variant.
 2. Once the panel shows who is hosting and flying, each player can use their own cockpit view. The host continues running the flight physics. The guest receives the aircraft position, attitude and baseline cockpit state.
 3. The guest can select **Request controls** and the host can select **Offer controls**. The guest can then **Accept controls** or **Decline controls**. While flying, the guest can **Return controls**. The host can use **Host emergency reclaim** at any time during a shared flight. These actions can also be bound in X-Plane's keyboard settings.
-4. Either player can select **Decline / Leave cockpit** to restore the guest's parked flight and return to Separate Aircraft over the existing connection.
+4. Either player can select **Decline / Leave cockpit** to restore the guest's parked flight and return to Separate Aircraft over the existing connection. If matching loaded another variant, the plugin reloads the original variant at the saved parked location.
 
 The expanded systems preview also mirrors standby COM/NAV frequencies, selected autopilot targets, pilot barometer, speedbrake handle, generator 1, pilot pitot heat, fuel selector, and transponder mode. Shared system commands cover selected stock controls such as radio swaps, heading and altitude adjustments, and pitot heat.
 

@@ -1,5 +1,6 @@
 #include "protocol/CockpitWire.hpp"
 
+#include "aircraft_profiles/AircraftProfile.hpp"
 #include "protocol/StateCodec.hpp"
 
 #include <algorithm>
@@ -46,7 +47,7 @@ std::optional<CockpitSignal> decodeCockpitSignal(const Packet& packet) {
   if (packet.kind != MessageKind::SessionControl || packet.payload.size() < 5 ||
       packet.payload.size() > 165 || cockpitId(packet.payload) == 0) return std::nullopt;
   const auto verb = static_cast<CockpitVerb>(packet.payload[4]);
-  if (verb < CockpitVerb::Invite || verb > CockpitVerb::DeclineControls) return std::nullopt;
+  if (verb < CockpitVerb::Invite || verb > CockpitVerb::LoadingAircraft) return std::nullopt;
   std::string airframe;
   if (verb == CockpitVerb::Invite) {
     for (auto byte : std::span<const std::byte>(packet.payload).subspan(5)) {
@@ -54,9 +55,7 @@ std::optional<CockpitSignal> decodeCockpitSignal(const Packet& packet) {
       if (value < 32 || value > 126) return std::nullopt;
       airframe.push_back(static_cast<char>(value));
     }
-    if (!airframe.starts_with("Aircraft/Laminar Research/") || !airframe.ends_with(".acf") ||
-        airframe.find("..") != std::string::npos || airframe.find_first_of("\\:") != std::string::npos)
-      return std::nullopt;
+    if (!aircraft::isStockAirframe(airframe)) return std::nullopt;
   } else if (packet.payload.size() != 5) return std::nullopt;
   return CockpitSignal{verb, cockpitId(packet.payload), packet.ownershipEpoch, std::move(airframe)};
 }
@@ -71,7 +70,10 @@ std::vector<std::byte> encodeCockpitSnapshot(const CockpitSnapshot& snapshot) {
     put(result, std::bit_cast<std::uint32_t>(value));
   }
   put(result, snapshot.switches);
-  for (auto radio : snapshot.radios) put(result, radio);
+  for (std::size_t i = 0; i < snapshot.radios.size(); ++i) {
+    const auto frequency = snapshot.radios[i];
+    put(result, i == 4 || radioFrequency(frequency, i < 2) ? frequency : 0);
+  }
   result.insert(result.end(), pose.begin(), pose.end());
   return result;
 }
@@ -99,7 +101,10 @@ std::optional<CockpitSnapshot> decodeCockpitSnapshot(std::span<const std::byte> 
 std::vector<std::byte> encodeCockpitSystems(const CockpitSystems& systems) {
   std::vector<std::byte> body;
   body.reserve(48);
-  for (auto value : systems.standbyRadios) put(body, value);
+  for (std::size_t i = 0; i < systems.standbyRadios.size(); ++i) {
+    const auto frequency = systems.standbyRadios[i];
+    put(body, radioFrequency(frequency, i < 2) ? frequency : 0);
+  }
   for (float value : {systems.headingBugDeg, systems.altitudeTargetFt, systems.verticalSpeedTargetFpm,
                       systems.barometerInHg, systems.speedbrakeHandle}) {
     put(body, std::bit_cast<std::uint32_t>(value));

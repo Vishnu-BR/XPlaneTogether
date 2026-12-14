@@ -17,7 +17,9 @@ CockpitLink::Signal CockpitLink::signal(Verb verb) const {
 
 void CockpitLink::setPhase(Phase phase, Time now) {
   phase_ = phase;
-  phaseDeadline_ = now + ((phase == Phase::InviteReceived || phase == Phase::InviteSent) ? 30s : 6s);
+  if (phase == Phase::GuestLoading) phaseDeadline_ = now + 90s;
+  else if (phase == Phase::InviteReceived || phase == Phase::InviteSent) phaseDeadline_ = now + 30s;
+  else phaseDeadline_ = now + 6s;
   lastPeer_ = now;
   nextHeartbeat_ = now;
 }
@@ -32,10 +34,16 @@ std::optional<CockpitLink::Signal> CockpitLink::invite(std::uint32_t id, std::st
 }
 
 std::optional<CockpitLink::Signal> CockpitLink::answer(bool accept, Time now) {
-  if (phase_ != Phase::InviteReceived) return std::nullopt;
-  if (!accept) return leave();
+  if (phase_ != Phase::InviteReceived && phase_ != Phase::GuestLoading) return std::nullopt;
+  if (!accept || now >= phaseDeadline_) return leave();
   setPhase(Phase::GuestPreparing, now);
   return signal(Verb::Accept);
+}
+
+std::optional<CockpitLink::Signal> CockpitLink::loadAircraft(Time now) {
+  if (phase_ != Phase::InviteReceived || now >= phaseDeadline_) return std::nullopt;
+  setPhase(Phase::GuestLoading, now);
+  return signal(Verb::LoadingAircraft);
 }
 
 std::optional<CockpitLink::Signal> CockpitLink::guestReady(Time now) {
@@ -74,7 +82,11 @@ std::optional<CockpitLink::Signal> CockpitLink::receive(const Signal& message, T
     return std::nullopt;
   }
   if (message.epoch != epoch_) return std::nullopt;
-  if (phase_ == Phase::InviteSent && message.verb == Verb::Accept) {
+  if (phase_ == Phase::InviteSent && message.verb == Verb::LoadingAircraft &&
+      now < phaseDeadline_ && !loadingExtensionUsed_) {
+    phaseDeadline_ = now + 90s;
+    loadingExtensionUsed_ = true;
+  } else if (phase_ == Phase::InviteSent && message.verb == Verb::Accept && now < phaseDeadline_) {
     setPhase(Phase::HostPreparing, now);
   } else if (phase_ == Phase::HostPreparing && message.verb == Verb::Ready) {
     setPhase(Phase::Host, now);

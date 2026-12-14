@@ -54,11 +54,12 @@ void NativeWindow::hide() { if (window_) XPLMSetWindowIsVisible(window_, 0); }
 bool NativeWindow::visible() const { return window_ && XPLMGetWindowIsVisible(window_) != 0; }
 
 void NativeWindow::update(std::vector<std::string> lines, ActionsEnabled enabled, std::string copyLabel,
-                          const char* transferLabel) {
+                          const char* transferLabel, const char* acceptLabel) {
   lines_ = std::move(lines);
   enabled_ = enabled;
   copyLabel_ = std::move(copyLabel);
   transferLabel_ = transferLabel;
+  acceptLabel_ = acceptLabel;
 }
 
 void NativeWindow::draw(XPLMWindowID window, void* refcon) {
@@ -79,6 +80,7 @@ void NativeWindow::draw(XPLMWindowID window, void* refcon) {
     const char* label = button.label;
     if (i == static_cast<std::size_t>(Action::Copy)) label = self.copyLabel_.c_str();
     if (i == static_cast<std::size_t>(Action::Transfer)) label = self.transferLabel_;
+    if (i == static_cast<std::size_t>(Action::Accept)) label = self.acceptLabel_;
     XPLMDrawString(self.enabled_[i] ? heading : inactive, x + 8, y - 19, label, nullptr, xplmFont_Proportional);
   }
   int y = top - 265;

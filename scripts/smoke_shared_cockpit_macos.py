@@ -2,6 +2,7 @@
 """Exercise shared cockpit in a parked stock C172 with a local fixture peer."""
 
 import argparse
+import base64
 import urllib.error
 import urllib.parse
 from pathlib import Path
@@ -9,11 +10,18 @@ from pathlib import Path
 from smoke_xplane_macos import FlightPeer, Simulator, clipboard, copy_code, eventually, put
 
 
+STEAM_GAUGE_C172 = "Aircraft/Laminar Research/Cessna 172 SP/Cessna_172SP.acf"
+
+
 class CockpitSimulator(Simulator):
     def dataref(self, name):
         query = urllib.parse.urlencode({"filter[name]": name})
         dataref, = self.api(f"/datarefs?{query}")["data"]
         return self.api(f"/datarefs/{dataref['id']}/value")["data"]
+
+    def airframe(self):
+        value = self.dataref("sim/aircraft/view/acf_relative_path")
+        return base64.b64decode(value).rstrip(b"\0").decode().replace("\\", "/")
 
 
 def verify_host(simulator, peer, systems):
@@ -44,7 +52,7 @@ def verify_host(simulator, peer, systems):
     print("PASS X-Plane host: guest pitch drove host, emergency reclaim and peer loss released controls", flush=True)
 
 
-def verify_guest(simulator, peer, systems, connection_loss, climb):
+def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraft):
     peer.expect("COCKPIT_FIXTURE_INVITED", 10)
     path = "sim/operation/override/override_planepath"
     latitude = "sim/flightmodel/position/latitude"
@@ -53,6 +61,9 @@ def verify_guest(simulator, peer, systems, connection_loss, climb):
     starting_latitude = simulator.dataref(latitude)
     starting_elevation = simulator.dataref(elevation)
     starting_radio = simulator.dataref(radio)
+    original_airframe = simulator.airframe()
+    if match_aircraft and original_airframe == STEAM_GAUGE_C172:
+        raise RuntimeError("Start in another stock C172 variant, such as the G1000, for this scenario")
     settings = {
         "sim/cockpit2/radios/actuators/com1_standby_frequency_hz_833": 122800,
         "sim/cockpit2/autopilot/heading_dial_deg_mag_pilot": 88,
@@ -68,7 +79,9 @@ def verify_guest(simulator, peer, systems, connection_loss, climb):
     if simulator.dataref(path)[0] != 0:
         raise RuntimeError("Simulator already has a player-aircraft position override")
     simulator.command("cockpit_accept")
-    peer.expect("COCKPIT_FIXTURE_ACTIVE", 14)
+    peer.expect("COCKPIT_FIXTURE_ACTIVE", 85 if match_aircraft else 14)
+    if match_aircraft:
+        eventually(lambda: simulator.airframe() == STEAM_GAUGE_C172, 8, "the host's exact C172 variant to load")
     eventually(lambda: simulator.dataref(path)[0] == 1 and simulator.dataref(radio) == 123450
                and abs(simulator.dataref(latitude) - starting_latitude) > 0.00008,
                8, "guest aircraft and COM1 to follow the host")
@@ -86,11 +99,14 @@ def verify_guest(simulator, peer, systems, connection_loss, climb):
     else:
         simulator.command("cockpit_leave")
         peer.expect("COCKPIT_FIXTURE_LEFT", 10)
-    eventually(lambda: simulator.dataref(path)[0] == 0 and
+    eventually(lambda: (not match_aircraft or simulator.airframe() == original_airframe) and
+               simulator.dataref(path)[0] == 0 and
                simulator.dataref(radio) == starting_radio and
                abs(simulator.dataref(elevation) - starting_elevation) < 3.0 and
                abs(simulator.dataref(latitude) - starting_latitude) < 0.00004,
-               8, "guest position, COM1 and override to be restored on leave")
+               85 if match_aircraft else 8, "guest aircraft, position, COM1 and override to be restored")
+    if match_aircraft:
+        print("PASS X-Plane guest: invited C172 variant loaded and original variant restored", flush=True)
     if systems:
         eventually(lambda: read_settings(original_settings), 8, "original guest cockpit settings to be restored")
     if connection_loss:
@@ -103,7 +119,7 @@ def verify_guest(simulator, peer, systems, connection_loss, climb):
             print("PASS X-Plane guest: extended cockpit settings mirrored and restored", flush=True)
 
 
-def smoke(simulator, binary, role, systems, climb):
+def smoke(simulator, binary, role, systems, climb, match_aircraft=False):
     start = simulator.log_path.stat().st_size
     original = clipboard()
     codes = set()
@@ -127,7 +143,7 @@ def smoke(simulator, binary, role, systems, climb):
         if role == "host":
             verify_host(simulator, peer, systems)
         else:
-            verify_guest(simulator, peer, systems, role == "guest-loss", climb)
+            verify_guest(simulator, peer, systems, role == "guest-loss", climb, match_aircraft)
     finally:
         try:
             peer.close()
@@ -148,11 +164,12 @@ def main():
     parser.add_argument("--role", choices=("host", "guest", "guest-loss", "both"), default="both")
     parser.add_argument("--systems", action="store_true", help="also exercise the extended cockpit systems")
     parser.add_argument("--climb", action="store_true", help="simulate a host climb after parked guest entry")
+    parser.add_argument("--match-aircraft", action="store_true", help="start the simulator in a different stock C172 variant")
     args = parser.parse_args()
     simulator = CockpitSimulator(args.log, args.port)
     roles = ("host", "guest") if args.role == "both" else (args.role,)
     for role in roles:
-        smoke(simulator, args.tester.resolve(), role, args.systems, args.climb)
+        smoke(simulator, args.tester.resolve(), role, args.systems, args.climb, args.match_aircraft)
 
 
 if __name__ == "__main__":

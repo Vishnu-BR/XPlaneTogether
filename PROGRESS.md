@@ -13,10 +13,10 @@ Updated: 2026-12-14 IST
 | M6 shared-cockpit engine | PREVIEW | C172 position and COM1 mirrored in a local simulator smoke test. Aircraft-specific systems remain |
 | M7 control transfer/recovery | LOCAL TESTED | In the live sim, a fixture guest applied pitch and host reclaim or peer loss restored pilot overrides |
 | M8 default-aircraft profiles | IN PROGRESS | Runtime discovery and baseline mappings exist for installed defaults; aircraft-specific validation pending |
-| M9 ground mode switching | PREVIEW | Guest consent, matched parked aircraft, authoritative snapshot and restoration tested locally. Automatic aircraft loading remains |
+| M9 ground mode switching | PREVIEW | Guest consent and same-variant restoration tested locally. Automatic stock variant loading is implemented and awaiting its live check |
 | M10 airborne switching | NOT STARTED | Requires proven ground transitions and two-computer simulator tests |
 | M11 complete UI/diagnostics | IN PROGRESS | Native window provides connection controls, shared cockpit invitation and ownership actions, and RTT. Full diagnostics remain |
-| M12 reliability/tests | IN PROGRESS | 21 core tests pass. Local simulator smoke tests cover Separate Aircraft and shared cockpit. Reconnect and network loss stress testing remain |
+| M12 reliability/tests | IN PROGRESS | 23 core tests pass. Local simulator checks cover Separate Aircraft, cockpit systems, a fixture climb, and guest recovery. Cross-platform and network loss stress testing remain |
 | M13 Mac/Windows builds | BUILD VERIFIED | ARM64 Mac build tested in X-Plane. Windows plugin and tester cross-compiled and passed x64 architecture, import and export inspection |
 | M14 packaging | BUILD VERIFIED | macOS and Windows x64 plugin and network tester ZIPs passed archive integrity checks |
 | M15 two-computer flight | NOT STARTED | Mac-to-Windows internet and simulator tests are pending |
