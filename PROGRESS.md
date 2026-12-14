@@ -12,7 +12,7 @@ Updated: 2026-12-14 IST
 | M5 smooth formation/animations | BUILD VERIFIED | Adaptive interpolation, bounded extrapolation, XPMP2 animation data and generic gear/flaps, and formation spawn are in both builds. Previous runway render was checked in the Mac simulator. New visual and flight checks remain. |
 | M6 shared-cockpit engine | LOCAL TESTED | The packaged Mac build passed C172 GNS, radio, transponder, and selected systems checks with a local fixture. Native plans and the other expanded profiles still need live checks. |
 | M7 control transfer/recovery | LOCAL TESTED | In the live sim, a fixture guest applied pitch and host reclaim or peer loss restored pilot overrides |
-| M8 default-aircraft profiles | IN PROGRESS | Three expanded stock profiles compile on both platforms. The rest of the fleet has baseline identification/profiles and still needs individual mapping and simulator validation. |
+| M8 default-aircraft profiles | IN PROGRESS | All three expanded stock profiles passed selected single-Mac cockpit tests. Windows, two-simulator, and full per-aircraft acceptance checks remain. The rest of the fleet has baseline identification/profiles. |
 | M9 ground mode switching | LOCAL TESTED | The packaged Mac build matched parked C172 variants and restored the original on leave or host loss |
 | M10 airborne switching | BUILD VERIFIED | Airborne invite/request, terrain and approach guards, pose verification, and formation/airport exit compile. Core transition geometry and consent tests pass. Live transitions remain. |
 | M11 complete UI/diagnostics | BUILD VERIFIED | Native diagnostics, recovery controls, persistent settings, and optional time/weather are in both builds. Live UI and environment checks remain. |

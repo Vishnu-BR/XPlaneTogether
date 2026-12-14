@@ -1,12 +1,26 @@
 # Test results
 
+## 2026-12-14 Stock Vision Jet single-Mac flight test
+
+- Used the packaged Mac plugin in X-Plane 12.4.4-r2 with the stock Cirrus Vision SF50 parked at KPDX and a new Vision Jet fixture built from the checkout. The plugin binary matched the Mac ZIP.
+- As host, the simulator applied battery 2 and cabin fan inputs from the monitoring guest while the joystick override stayed clear. Handing over flight controls let the guest drive pitch. Emergency reclaim and peer loss released the host’s joystick, throttle, and toe-brake overrides.
+- As guest, the stock G1000 pilot PFD’s COM inner knob and the center MFD’s FPL key reached the host fixture. The guest received the returned COM1 standby frequency and mirrored the fixture’s position, battery 2 and fan settings. Leaving returned the guest’s prior settings, released the position override, and reinstated Separate Aircraft traffic on the same connection.
+- The new local fixture also cross-compiled for Windows. Windows runtime, native flight-plan load and restore, airborne transitions, and the two-simulator flight remain pending.
+
+## 2026-12-14 Stock 737-800 single-Mac flight test
+
+- Used the Mac plugin from `dist/three-aircraft-flight-test` in X-Plane 12.4.4-r2 with the stock Laminar 737-800 parked at KPDX. The baseline ran with the packaged tester. The overhead and CDU checks ran with an extended local fixture.
+- As host, the simulator applied the guest’s position lights, taxi lights, and MCP speed knob inputs. With the Bus Transfer guard open, the guest changed the bus transfer switch, left fuel pump, left electric hydraulic pump, APU bleed and first window heater. The fixture verified changed values and their restoration in the host’s returned snapshots. Both host CDU screens sent readable text to the fixture.
+- As guest, the simulator sent both stock CDU INDEX keys to the host fixture, followed position and COM1, and mirrored selected lights, MCP speed, speedbrake, transponder and parking brake. Leaving restored the original settings and Separate Aircraft traffic. While hosting, reclaim and peer loss released the flight control overrides.
+- This run covered parked operations with an independent local fixture. In-flight MCP and FMC procedures, mouse-operated levers, Windows execution, and the two-simulator flight still need checks.
+
 ## 2026-12-14 Single-Mac flight test of the three-aircraft package
 
 - Installed the Mac plugin from `dist/three-aircraft-flight-test/XPlaneTogether-macOS.zip` and verified that the installed plugin and bundled OBJ8 matched the archive. X-Plane 12.4.4-r2 loaded the plugin through Steam. The fixture ran from the network tester ZIP from the same build.
 - In the stock steam-gauge C172 SP at KPDX, the Mac simulator created and joined direct Separate Aircraft sessions with an independent local fixture process. Both roles created and removed an XPMP2 instance on disconnect. Runway screenshots at 16:59:41 and 16:59:43 IST show the peer mesh and label moving. PlanePals owned the simulator’s TCAS slot, so the traffic test covered 3-D rendering.
 - As shared-cockpit host, the Mac applied the monitoring guest’s pitot heat, COM1 and NAV2 tuning, and transponder entry. The guest took flight controls and drove live pitch. Host emergency reclaim and peer process loss released the joystick, throttle, and toe-brake overrides.
 - As guest, the Mac mirrored position, COM1, and extended cockpit values, sent GNS tuning for the selected bands, and restored the original cockpit and Separate Aircraft traffic on leave. In a separate test, entering while parked and following the fixture’s climb changed altitude, indicated airspeed, and pitch. Killing the fixture restored the parked position, previous cockpit settings, and normal flight physics.
-- This run used one live simulator and a localhost fixture. The 737-800 and Vision SF50, native flight-plan loading, airborne entry and formation exit, and the Mac-to-Windows flight still await live checks.
+- This C172 run used one live simulator and a localhost fixture. Native flight-plan loading, airborne entry and formation exit, and the Mac-to-Windows flight remain pending.
 
 ## 2026-12-14 Three-aircraft flight-test build
 

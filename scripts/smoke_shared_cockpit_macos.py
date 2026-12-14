@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise shared cockpit in a parked stock C172 with a local fixture peer."""
+"""Exercise a parked stock C172, 737-800 or Vision Jet with a local fixture peer."""
 
 import argparse
 import base64
@@ -20,6 +20,10 @@ TRANSPONDER_MODE = "sim/cockpit2/radios/actuators/transponder_mode"
 B738_POSITION_LIGHTS = "laminar/B738/toggle_switch/position_light_pos"
 B738_TAXI_LIGHTS = "laminar/B738/toggle_switch/taxi_light_brightness_pos"
 MCP_AIRSPEED = "sim/cockpit2/autopilot/airspeed_dial_kts_mach"
+B738_GUARDS = "laminar/B738/button_switch/guard_cover_pos"
+B738_BUS_GUARD = "laminar/B738/guard_cover04"
+SF50_FAN = "sim/cockpit2/pressurization/actuators/fan_setting"
+BATTERIES = "sim/cockpit2/electrical/battery_on"
 
 
 class CockpitSimulator(Simulator):
@@ -43,18 +47,30 @@ class CockpitSimulator(Simulator):
         return base64.b64decode(value).rstrip(b"\0").decode().replace("\\", "/")
 
 
-def verify_host(simulator, peer, systems, avionics, b738=False):
+def restore_detent(simulator, ref, target, increase, decrease):
+    for _ in range(4):
+        current = simulator.dataref(ref)
+        if abs(current - target) < 0.05:
+            return
+        simulator.activate(increase if current < target else decrease)
+        eventually(lambda: simulator.dataref(ref) != current, 4, f"{ref} to move toward its original setting")
+    eventually(lambda: abs(simulator.dataref(ref) - target) < 0.05, 4, f"{ref} to return to its original setting")
+
+
+def verify_host(simulator, peer, systems, avionics, b738=False, sf50=False, b738_overhead=False):
     pitot = "sim/cockpit2/ice/ice_pitot_heat_on_pilot"
-    original_pitot = simulator.dataref(pitot) if systems and not b738 else None
+    original_pitot = simulator.dataref(pitot) if systems and not b738 and not sf50 else None
     if b738:
         b738_before = {ref: simulator.dataref(ref) for ref in (B738_POSITION_LIGHTS, B738_TAXI_LIGHTS, MCP_AIRSPEED)}
     if avionics:
         original = {ref: simulator.dataref(ref) for ref in (COM1_STANDBY, NAV2_STANDBY, TRANSPONDER_CODE, TRANSPONDER_MODE)}
+    if sf50:
+        battery_before, fan_before = simulator.dataref(BATTERIES)[1], simulator.dataref(SF50_FAN)
     simulator.command("cockpit_invite")
     peer.expect("COCKPIT_FIXTURE_ACTIVE", 14)
     if systems:
         peer.expect("COCKPIT_SYSTEMS_RECEIVED", 10)
-    if systems and not b738:
+    if systems and not b738 and not sf50:
         eventually(lambda: simulator.dataref(pitot) != original_pitot, 8, "guest pitot command on the host")
         simulator.activate("sim/ice/pitot_heat0_tog")
         eventually(lambda: simulator.dataref(pitot) == original_pitot, 8, "host pitot switch restored")
@@ -64,6 +80,27 @@ def verify_host(simulator, peer, systems, avionics, b738=False):
         eventually(lambda: all(simulator.dataref(ref) != value for ref, value in b738_before.items()),
                    10, "guest position lights, taxi lights and MCP speed adjustments")
         print("PASS X-Plane 737 host: guest operated lights and the MCP speed knob", flush=True)
+        for ref, increase, decrease in (
+            (B738_POSITION_LIGHTS, "laminar/B738/toggle_switch/position_light_up", "laminar/B738/toggle_switch/position_light_down"),
+            (B738_TAXI_LIGHTS, "laminar/B738/toggle_switch/taxi_light_brightness_pos_dn", "laminar/B738/toggle_switch/taxi_light_brightness_pos_up"),
+            (MCP_AIRSPEED, "sim/autopilot/airspeed_up", "sim/autopilot/airspeed_down"),
+        ):
+            restore_detent(simulator, ref, b738_before[ref], increase, decrease)
+    if b738_overhead:
+        peer.expect("B738_OVERHEAD_AND_CDU_OK", 12)
+        print("PASS X-Plane 737 host: guest changed and restored bus transfer, a fuel pump, an electrical hydraulic pump, APU bleed and window heat. Both CDU screens reached the fixture", flush=True)
+    if sf50:
+        peer.expect("SF50_PANEL_COMMANDS_SENT", 12)
+        try:
+            eventually(lambda: simulator.dataref(BATTERIES)[1] != battery_before and simulator.dataref(SF50_FAN) != fan_before,
+                       8, "guest battery 2 and cabin fan commands")
+            if simulator.dataref("sim/operation/override/override_joystick") != 0:
+                raise RuntimeError("Vision Jet cockpit controls changed flight-control ownership")
+            print("PASS X-Plane Vision Jet host: monitoring guest operated battery 2 and the cabin fan", flush=True)
+        finally:
+            if simulator.dataref(BATTERIES)[1] != battery_before:
+                simulator.activate("sim/electrical/battery_2_toggle")
+            restore_detent(simulator, SF50_FAN, fan_before, "sim/pressurization/fan_up", "sim/pressurization/fan_down")
     if avionics:
         try:
             eventually(lambda: simulator.dataref(COM1_STANDBY) != original[COM1_STANDBY]
@@ -94,7 +131,8 @@ def verify_host(simulator, peer, systems, avionics, b738=False):
     print("PASS X-Plane host: guest pitch drove host, emergency reclaim and peer loss released controls", flush=True)
 
 
-def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraft, avionics, b738=False):
+def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraft, avionics,
+                 b738=False, sf50=False, b738_overhead=False):
     peer.expect("COCKPIT_FIXTURE_INVITED", 10)
     path = "sim/operation/override/override_planepath"
     latitude = "sim/flightmodel/position/latitude"
@@ -125,6 +163,9 @@ def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraf
             "laminar/B738/flt_ctrls/speedbrake_lever": 0.0889,
             "sim/cockpit2/controls/park_brake_valve": 1,
         }
+    if sf50:
+        settings = {COM1_STANDBY: 122800, SF50_FAN: 2}
+        battery_before = simulator.dataref(BATTERIES)[1]
     original_settings = {ref: simulator.dataref(ref) for ref in settings} if systems else {}
 
     def read_settings(values):
@@ -139,7 +180,19 @@ def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraf
                and abs(simulator.dataref(latitude) - starting_latitude) > 0.00008,
                8, "guest aircraft and COM1 to follow the host")
     if systems:
-        eventually(lambda: read_settings(settings), 8, "standby radio, AP targets, barometer, pitot and transponder to mirror")
+        eventually(lambda: read_settings(settings), 8, "the host's mapped cockpit settings to appear in the guest")
+    if b738_overhead:
+        simulator.activate("sim/FMS/index")
+        simulator.activate("sim/FMS2/index")
+        peer.expect("B738_CDU_KEYS_RECEIVED", 10)
+        print("PASS X-Plane 737 guest: INDEX key on both CDUs reached the host fixture", flush=True)
+    if sf50:
+        eventually(lambda: simulator.dataref(BATTERIES)[1] == 1, 8, "host battery 2 state to appear in the guest")
+        simulator.activate("sim/GPS/g1000n1_com_inner_up")
+        simulator.activate("sim/GPS/g1000n3_fpl")
+        peer.expect("SF50_AVIONICS_RECEIVED", 10)
+        eventually(lambda: simulator.dataref(COM1_STANDBY) == 122805, 8, "host COM1 standby tuning to appear in the guest")
+        print("PASS X-Plane Vision Jet guest: G1000 PFD radio and center MFD flight-plan keys reached the host fixture", flush=True)
     if avionics:
         focus = "sim/cockpit/g430/g430_nav_com_sel"
         original_focus = simulator.dataref(focus)
@@ -184,10 +237,12 @@ def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraf
         print("PASS X-Plane guest: invited C172 variant loaded and original variant restored", flush=True)
     if systems:
         eventually(lambda: read_settings(original_settings), 8, "original guest cockpit settings to be restored")
+    if sf50:
+        eventually(lambda: simulator.dataref(BATTERIES)[1] == battery_before, 8, "guest battery 2 state to be restored")
     if connection_loss:
         print("PASS X-Plane guest: original position, override and cockpit settings restored on peer loss", flush=True)
     else:
-        aircraft = "B738" if b738 else "C172"
+        aircraft = "B738" if b738 else "SF50" if sf50 else "C172"
         eventually(lambda: f"Remote XPMP2 aircraft instanced for {aircraft}" in simulator.log_since(leave_start),
                    12, "Separate Aircraft traffic to return without reconnecting")
         print("PASS X-Plane guest: position and COM1 mirrored and restored, separate traffic returned", flush=True)
@@ -195,7 +250,8 @@ def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraf
             print("PASS X-Plane guest: extended cockpit settings mirrored and restored", flush=True)
 
 
-def smoke(simulator, binary, role, systems, climb, match_aircraft=False, avionics=False, b738=False):
+def smoke(simulator, binary, role, systems, climb, match_aircraft=False, avionics=False,
+          b738=False, sf50=False, b738_overhead=False):
     start = simulator.log_path.stat().st_size
     original = clipboard()
     codes = set()
@@ -206,8 +262,15 @@ def smoke(simulator, binary, role, systems, climb, match_aircraft=False, avionic
         fixture += "-avionics"
     if b738:
         fixture += "-b738"
+    if sf50:
+        fixture += "-sf50"
     peer = FlightPeer(binary, fixture, mode="cockpit")
+    bus_guard_opened = False
     try:
+        if b738_overhead and role == "host" and simulator.dataref(B738_GUARDS)[4] < 0.5:
+            simulator.activate(B738_BUS_GUARD)
+            bus_guard_opened = True
+            eventually(lambda: simulator.dataref(B738_GUARDS)[4] >= 0.5, 5, "Bus Transfer switch guard to open")
         simulator.command("create")
         invitation = copy_code(simulator, original)
         codes.add(invitation.encode())
@@ -217,14 +280,15 @@ def smoke(simulator, binary, role, systems, climb, match_aircraft=False, avionic
         put(response.encode())
         simulator.command("apply_response")
         peer.expect("COCKPIT_FIXTURE_READY")
-        aircraft = "B738" if b738 else "C172"
+        aircraft = "B738" if b738 else "SF50" if sf50 else "C172"
         peer.expect(f"PARKED_{aircraft}_RECEIVED")
         eventually(lambda: f"Remote XPMP2 aircraft instanced for {aircraft}" in simulator.log_since(start),
                    12, "separate aircraft traffic to reach X-Plane")
         if role == "host":
-            verify_host(simulator, peer, systems, avionics, b738)
+            verify_host(simulator, peer, systems, avionics, b738, sf50, b738_overhead)
         else:
-            verify_guest(simulator, peer, systems, role == "guest-loss", climb, match_aircraft, avionics, b738)
+            verify_guest(simulator, peer, systems, role == "guest-loss", climb, match_aircraft, avionics,
+                         b738, sf50, b738_overhead)
     finally:
         try:
             peer.close()
@@ -233,8 +297,12 @@ def smoke(simulator, binary, role, systems, climb, match_aircraft=False, avionic
             except urllib.error.URLError:
                 pass
         finally:
-            if clipboard() in codes:
-                put(original)
+            try:
+                if bus_guard_opened and simulator.dataref(B738_GUARDS)[4] >= 0.5:
+                    simulator.activate(B738_BUS_GUARD)
+            finally:
+                if clipboard() in codes:
+                    put(original)
 
 
 def main():
@@ -247,15 +315,19 @@ def main():
     parser.add_argument("--climb", action="store_true", help="simulate a host climb after parked guest entry")
     parser.add_argument("--match-aircraft", action="store_true", help="start the simulator in a different stock C172 variant")
     parser.add_argument("--avionics", action="store_true", help="exercise the radio tuning knobs and transponder keypad")
-    parser.add_argument("--b738", action="store_true", help="exercise the stock Laminar 737-800 cockpit profile")
+    aircraft = parser.add_mutually_exclusive_group()
+    aircraft.add_argument("--b738", action="store_true", help="exercise the stock Laminar 737-800 cockpit profile")
+    aircraft.add_argument("--b738-overhead", action="store_true", help="also exercise the 737 overhead and both CDUs")
+    aircraft.add_argument("--sf50", action="store_true", help="exercise the stock Cirrus Vision Jet cockpit profile")
     args = parser.parse_args()
-    if args.b738 and (args.avionics or args.climb or args.match_aircraft):
-        parser.error("--b738 requires the default parked-flight fixture")
+    b738 = args.b738 or args.b738_overhead
+    if (b738 or args.sf50) and (args.avionics or args.climb or args.match_aircraft):
+        parser.error("737-800 and Vision Jet checks require the parked-flight fixture")
     simulator = CockpitSimulator(args.log, args.port)
     roles = ("host", "guest") if args.role == "both" else (args.role,)
     for role in roles:
-        smoke(simulator, args.tester.resolve(), role, args.systems or args.avionics or args.b738,
-              args.climb, args.match_aircraft, args.avionics, args.b738)
+        smoke(simulator, args.tester.resolve(), role, args.systems or args.avionics or b738 or args.sf50,
+              args.climb, args.match_aircraft, args.avionics, b738, args.sf50, args.b738_overhead)
 
 
 if __name__ == "__main__":

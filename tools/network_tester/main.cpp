@@ -325,12 +325,14 @@ int main(int argc, char** argv) {
   const bool cockpitClimb = role == "cockpit-host-climb";
   const bool cockpitAvionics = role == "cockpit-host-avionics" || role == "cockpit-guest-avionics";
   const bool cockpitB738 = role == "cockpit-host-b738" || role == "cockpit-guest-b738";
-  const bool cockpit = role == "cockpit-host" || role == "cockpit-guest" || cockpitClimb || cockpitAvionics || cockpitB738;
+  const bool cockpitSf50 = role == "cockpit-host-sf50" || role == "cockpit-guest-sf50";
+  const bool cockpit = role == "cockpit-host" || role == "cockpit-guest" || cockpitClimb ||
+                       cockpitAvionics || cockpitB738 || cockpitSf50;
   if ((!lan && argc != 2) || (!host && role != "join" && role != "flight-join" && !cockpit)) {
     std::cerr << "Usage: XPlaneTogether-NetworkTester host|join|self-test|session-self-test|recovery-self-test|flight-host|flight-join\n"
               << "Pass --lan with host or join to use only local ICE candidates.\n"
               << "Fixture roles: cockpit-host|cockpit-guest|cockpit-host-climb|cockpit-host-avionics|cockpit-guest-avionics"
-                 "|cockpit-host-b738|cockpit-guest-b738\n";
+                 "|cockpit-host-b738|cockpit-guest-b738|cockpit-host-sf50|cockpit-guest-sf50\n";
     return 2;
   }
   xpt::network::PeerTransport peer((lan || flight || cockpit) ? std::vector<std::string>{}
@@ -351,7 +353,8 @@ int main(int argc, char** argv) {
   if (!peer.waitConnected((flight || cockpit) ? 120s : 30s)) { std::cerr << "Direct ICE connection failed. Check CGNAT/firewall/IPv6 availability. No TURN relay was attempted.\n"; return 1; }
   if (flight) return flightPeer(peer);
   if (cockpit) return cockpitFixture(peer, {.hostsCockpit = role.starts_with("cockpit-host"),
-                                            .climb = cockpitClimb, .avionics = cockpitAvionics, .b738 = cockpitB738});
+                                            .climb = cockpitClimb, .avionics = cockpitAvionics,
+                                            .b738 = cockpitB738, .sf50 = cockpitSf50});
   std::cout << "Direct encrypted WebRTC connection established. Sending 60 Hz traffic for 10 seconds...\n";
   const auto traffic = measureLink(peer, 10s);
   const auto stats = peer.stats();
