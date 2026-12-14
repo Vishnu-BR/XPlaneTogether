@@ -17,7 +17,6 @@ class Sf50Cockpit {
   [[nodiscard]] bool mouseInCockpit() const;
   [[nodiscard]] std::optional<bool> gearLeverDown() const;
   [[nodiscard]] protocol::Sf50Systems systems() const;
-  [[nodiscard]] protocol::Sf50Route route() const;
   bool apply(protocol::Sf50Input input, bool onGround) const;
   void mirror(const protocol::Sf50Systems& systems, bool skipGear = false);
 

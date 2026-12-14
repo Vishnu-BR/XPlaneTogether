@@ -2,8 +2,6 @@
 
 #include "xplane/PrimaryMouse.hpp"
 
-#include <XPLMNavigation.h>
-
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -125,26 +123,6 @@ protocol::Sf50Systems Sf50Cockpit::systems() const {
     if (modes_[i]) snapshot.modes |= static_cast<std::uint32_t>(std::clamp(XPLMGetDatai(modes_[i]), 0, 2)) << (2 * i);
   }
   return snapshot;
-}
-
-protocol::Sf50Route Sf50Cockpit::route() const {
-  protocol::Sf50Route route;
-  const int count = std::clamp(XPLMCountFMSEntries(), 0, static_cast<int>(protocol::kSf50MaxPlanLegs));
-  const int destination = XPLMGetDestinationFMSEntry();
-  route.total = static_cast<std::uint8_t>(count);
-  if (destination >= 0 && destination < count) route.active = static_cast<std::uint8_t>(destination);
-  const int capacity = static_cast<int>(protocol::kSf50RouteLegs);
-  const int first = std::clamp(route.active == protocol::kSf50Unavailable ? 0 : route.active - 8,
-                               0, std::max(0, count - capacity));
-  route.first = static_cast<std::uint8_t>(first);
-  for (int i = first; i < std::min(first + capacity, count); ++i) {
-    protocol::Sf50RouteLeg leg;
-    std::array<char, 256> ident{};
-    XPLMGetFMSEntryInfo(i, nullptr, ident.data(), nullptr, &leg.feet, nullptr, nullptr);
-    for (std::size_t cell = 0; cell < leg.ident.size() && ident[cell] != '\0'; ++cell) leg.ident[cell] = ident[cell];
-    route.legs.push_back(leg);
-  }
-  return route;
 }
 
 bool Sf50Cockpit::apply(protocol::Sf50Input input, bool onGround) const {

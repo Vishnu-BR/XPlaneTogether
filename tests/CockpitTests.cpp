@@ -1,6 +1,7 @@
 #include "Test.hpp"
 
 #include "protocol/B738AvionicsWire.hpp"
+#include "protocol/CockpitPanelWire.hpp"
 #include "protocol/CockpitWire.hpp"
 #include "protocol/Packet.hpp"
 #include "protocol/Sf50Wire.hpp"
@@ -14,6 +15,24 @@ using namespace std::chrono_literals;
 using namespace xpt::protocol;
 using xpt::session::CockpitLink;
 using xpt::session::CockpitPhase;
+
+TEST_CASE("Expanded cockpit inputs and state enforce a bounded packet layout") {
+  const auto pressed = decodePanelInput(encodePanelInput({PanelEvent::Press, 17, 0}));
+  REQUIRE(pressed && pressed->control == 17 && pressed->event == PanelEvent::Press);
+  REQUIRE(decodePanelInput(encodePanelInput({PanelEvent::Release, 17, 0})));
+  REQUIRE(!decodePanelInput(encodePanelInput({PanelEvent::Press, 17, 1})));
+  REQUIRE(!decodePanelInput(encodePanelInput({PanelEvent::Position, 17, kPanelUnavailable})));
+  REQUIRE(!decodePanelInput(encodePanelInput({static_cast<PanelEvent>(4), 0, 0})));
+  REQUIRE(decodePanelInput(encodePanelInput({PanelEvent::Position, 17, 250}))->position == 250);
+
+  const PanelState state(kPanelMaxFields, kPanelUnavailable);
+  auto body = encodePanelState(state);
+  REQUIRE(body.size() == 1 + 2 * state.size());
+  REQUIRE(decodePanelState(body) == state);
+  body.pop_back();
+  REQUIRE(!decodePanelState(body));
+  REQUIRE(encodePanelState(PanelState(kPanelMaxFields + 1)).empty());
+}
 
 TEST_CASE("Vision Jet inputs enforce the fixed system and G1000 command sets") {
   REQUIRE(decodeSf50Input(encodeSf50Input({0, static_cast<std::uint8_t>(Sf50Panel::GearDown)})));
@@ -36,15 +55,15 @@ TEST_CASE("Vision Jet inputs enforce the fixed system and G1000 command sets") {
 }
 
 TEST_CASE("Vision Jet active route snapshot has a bounded window and safe display text") {
-  Sf50Route route;
+  CockpitRoute route;
   route.total = 100;
   route.first = 50;
   route.active = 60;
-  route.legs.resize(kSf50RouteLegs);
+  route.legs.resize(kCockpitRouteLegs);
   route.legs[10] = {{'K', 'P', 'D', 'X', ' ', ' ', ' ', ' '}, 3450};
-  auto payload = encodeSf50Route(route);
+  auto payload = encodeCockpitRoute(route);
   REQUIRE(encodePacket(cockpitPacket(MessageKind::Sf50RouteSnapshot, 50, 1, payload)).size() <= 544);
-  auto decoded = decodeSf50Route(payload);
+  auto decoded = decodeCockpitRoute(payload);
   REQUIRE(decoded);
   REQUIRE(decoded->total == 100);
   REQUIRE(decoded->first == 50);
@@ -52,11 +71,11 @@ TEST_CASE("Vision Jet active route snapshot has a bounded window and safe displa
   REQUIRE(decoded->legs[10].ident == route.legs[10].ident);
   REQUIRE(decoded->legs[10].feet == 3450);
   payload[2] = std::byte{99};
-  REQUIRE(!decodeSf50Route(payload));
+  REQUIRE(!decodeCockpitRoute(payload));
   payload[2] = std::byte{60};
   payload[3] = std::byte{1};
-  REQUIRE(!decodeSf50Route(payload));
-  REQUIRE(decodeSf50Route(encodeSf50Route(Sf50Route{})));
+  REQUIRE(!decodeCockpitRoute(payload));
+  REQUIRE(decodeCockpitRoute(encodeCockpitRoute(CockpitRoute{})));
 }
 
 TEST_CASE("737 systems requests require a valid fixed control and position") {

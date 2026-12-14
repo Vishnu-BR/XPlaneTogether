@@ -2,6 +2,7 @@
 
 #include "protocol/CockpitWire.hpp"
 #include "shared_cockpit/B738Cockpit.hpp"
+#include "shared_cockpit/ExpandedPanel.hpp"
 #include "shared_cockpit/Sf50Cockpit.hpp"
 #include "shared_cockpit/XPlaneDatarefs.hpp"
 
@@ -24,6 +25,7 @@ class SimulatorCockpit {
     std::optional<protocol::B738LeverPositions> b738Levers;
     std::optional<protocol::B738OverheadSnapshot> b738Overhead;
     std::optional<protocol::Sf50Systems> sf50Systems;
+    std::optional<protocol::PanelState> panel;
   };
 
   SimulatorCockpit();
@@ -31,6 +33,7 @@ class SimulatorCockpit {
   [[nodiscard]] bool canMirror() const;
   protocol::CockpitSnapshot capture(const protocol::AircraftState& pose) const;
   protocol::CockpitSystems captureSystems() const;
+  std::optional<protocol::CockpitRoute> captureRoute(bool secondary = false) const;
   [[nodiscard]] SavedFlight saveFlight(const protocol::AircraftState& pose) const;
   void restoreSettings(const SavedFlight& saved);
   [[nodiscard]] std::optional<std::string> groundFlightConfig(std::string_view airframe,
@@ -44,6 +47,7 @@ class SimulatorCockpit {
   void mirrorB738Levers(const protocol::B738LeverPositions& positions, std::uint8_t mask);
   void mirrorB738Overhead(const protocol::B738OverheadSnapshot& overhead, std::uint8_t pendingFuel);
   void mirrorSf50(const protocol::Sf50Systems& systems, bool skipGear);
+  bool mirrorPanel(const protocol::PanelState& panel, ExpandedPanel::Time now);
   bool applyControls(const protocol::FlightControls& controls, float blend);
   void returnControls();
   void restore(bool restorePose);
@@ -57,6 +61,10 @@ class SimulatorCockpit {
   [[nodiscard]] const std::optional<Sf50Cockpit>& sf50() const { return sf50_; }
   bool loadSf50Profile();
   void unloadSf50Profile();
+  [[nodiscard]] const std::optional<ExpandedPanel>& expanded() const { return expanded_; }
+  [[nodiscard]] std::optional<ExpandedPanel>& expanded() { return expanded_; }
+  bool loadExpandedProfile();
+  void unloadExpandedProfile();
   [[nodiscard]] std::optional<protocol::CockpitCommand> guestCommand(XPLMCommandRef ref) const;
   bool applyCommand(protocol::CockpitCommand id);
 
@@ -77,6 +85,7 @@ class SimulatorCockpit {
   std::vector<CommandBinding> commands_;
   std::optional<B738Cockpit> b738_;
   std::optional<Sf50Cockpit> sf50_;
+  std::optional<ExpandedPanel> expanded_;
   OverrideGuard physics_, input_;
   std::optional<SavedFlight> saved_;
   bool systemsMirrored_{};
@@ -84,6 +93,7 @@ class SimulatorCockpit {
   bool b738LeversMirrored_{};
   bool b738OverheadMirrored_{};
   bool sf50Mirrored_{};
+  bool expandedMirrored_{};
   protocol::FlightControls startControls_;
 };
 }

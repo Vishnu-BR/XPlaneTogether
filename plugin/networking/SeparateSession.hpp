@@ -50,11 +50,11 @@ class SeparateSession {
   BoundedQueue<TimedCockpitPacket> commandsIn_{32};
   BoundedQueue<TimedCockpitPacket> controlsIn_{1};
   BoundedQueue<TimedCockpitPacket> stateIn_{4};
-  using SnapshotQueue = BoundedQueue<TimedCockpitPacket>;
-  std::array<SnapshotQueue, 8> snapshotsOut_{SnapshotQueue{1}, SnapshotQueue{1}, SnapshotQueue{1}, SnapshotQueue{1},
-                                             SnapshotQueue{1}, SnapshotQueue{1}, SnapshotQueue{1}, SnapshotQueue{1}};
-  std::array<SnapshotQueue, 8> snapshotsIn_{SnapshotQueue{1}, SnapshotQueue{1}, SnapshotQueue{1}, SnapshotQueue{1},
-                                            SnapshotQueue{1}, SnapshotQueue{1}, SnapshotQueue{1}, SnapshotQueue{1}};
+  struct SnapshotQueue : BoundedQueue<TimedCockpitPacket> {
+    SnapshotQueue() : BoundedQueue(1) {}
+  };
+  std::array<SnapshotQueue, 11> snapshotsOut_;
+  std::array<SnapshotQueue, 11> snapshotsIn_;
   mutable std::mutex viewMutex_;
   SessionView view_;
   std::jthread worker_;

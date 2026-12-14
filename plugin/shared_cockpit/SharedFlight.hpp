@@ -31,7 +31,10 @@ class SharedFlight {
   [[nodiscard]] const protocol::B738FmcView& b738Fmc() const { return b738Fmc_; }
   void b738CduKey(std::size_t unit, std::size_t key);
   [[nodiscard]] const std::optional<protocol::Sf50Systems>& sf50Systems() const { return sf50Systems_; }
-  [[nodiscard]] const std::optional<protocol::Sf50Route>& sf50Route() const { return sf50Route_; }
+  [[nodiscard]] const std::optional<protocol::CockpitRoute>& sharedRoute() const { return sharedRoute_; }
+  [[nodiscard]] const std::optional<protocol::CockpitRoute>& secondaryRoute() const { return secondaryRoute_; }
+  [[nodiscard]] bool routeAvailable() const { return sharedPanel_.has_value() || sf50Systems_.has_value(); }
+  [[nodiscard]] std::vector<std::string> panelReadback() const;
 
  private:
   enum class MatchStage { Queued, Loading, Matched, ReturnQueued, Returning };
@@ -50,6 +53,7 @@ class SharedFlight {
   static int commandHandler(XPLMCommandRef, XPLMCommandPhase, void*);
   static int b738CommandHandler(XPLMCommandRef, XPLMCommandPhase, void*);
   static int sf50CommandHandler(XPLMCommandRef, XPLMCommandPhase, void*);
+  static int panelCommandHandler(XPLMCommandRef, XPLMCommandPhase, void*);
   bool readyToJoin() const;
   void acceptInvite(session::CockpitLink::Time now);
   void updateMatch(session::CockpitLink::Time now);
@@ -63,6 +67,7 @@ class SharedFlight {
   bool sendSf50Input(protocol::Sf50Input input);
   void observeSf50Gear(session::CockpitLink::Time now);
   void receiveSf50Systems(protocol::Sf50Systems systems, session::CockpitLink::Time now);
+  bool sendPanelInput(protocol::PanelInput input);
   void handle(network::TimedCockpitPacket packet, session::CockpitLink::Time now);
   void send(std::optional<protocol::CockpitSignal> signal);
   void recover(bool restorePose = true);
@@ -99,10 +104,12 @@ class SharedFlight {
   std::optional<bool> sf50LastGear_;
   bool sf50MouseWasDown_{};
   std::optional<protocol::Sf50Systems> sf50Systems_;
-  std::optional<protocol::Sf50Route> sf50Route_;
+  std::optional<protocol::CockpitRoute> sharedRoute_;
+  std::optional<protocol::CockpitRoute> secondaryRoute_;
+  std::optional<protocol::PanelState> sharedPanel_;
   sync::AircraftInterpolator pose_{std::chrono::milliseconds(65)};
   session::CockpitLink::Time lastSnapshot_{}, nextSnapshot_{}, nextSystems_{}, nextControls_{}, firstInput_{}, nextCommand_{};
-  session::CockpitLink::Time nextAircraftBindingAttempt_{}, nextCdu_{}, nextSf50Route_{};
+  session::CockpitLink::Time nextAircraftBindingAttempt_{}, nextCdu_{}, nextSharedRoute_{};
   std::string notice_;
 };
 }

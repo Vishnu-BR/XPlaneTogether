@@ -1,4 +1,4 @@
-#include "ui/Sf50RouteWindow.hpp"
+#include "ui/CockpitRouteWindow.hpp"
 
 #include <XPLMGraphics.h>
 
@@ -16,9 +16,13 @@ constexpr int kPreviousButton = 22;
 constexpr int kActiveButton = 136;
 constexpr int kNextButton = 278;
 constexpr int kButtonWidth = 110;
+constexpr int kTabX = 276;
+constexpr int kDeviceX = 156;
+constexpr int kTabTop = 23;
+constexpr int kTabBottom = 47;
 }
 
-Sf50RouteWindow::Sf50RouteWindow() {
+CockpitRouteWindow::CockpitRouteWindow() {
   int left{}, top{}, right{}, bottom{};
   XPLMGetScreenBoundsGlobal(&left, &top, &right, &bottom);
   XPLMCreateWindow_t params{};
@@ -36,40 +40,72 @@ Sf50RouteWindow::Sf50RouteWindow() {
   window_ = XPLMCreateWindowEx(&params);
   if (window_) {
     XPLMSetWindowPositioningMode(window_, xplm_WindowPositionFree, -1);
-    XPLMSetWindowTitle(window_, "XPlaneTogether - Vision Jet Route");
+    XPLMSetWindowTitle(window_, "XPlaneTogether - Shared route and systems");
     XPLMSetWindowResizingLimits(window_, kWidth, kHeight, kWidth, kHeight);
   }
 }
 
-Sf50RouteWindow::~Sf50RouteWindow() {
+CockpitRouteWindow::~CockpitRouteWindow() {
   if (window_) XPLMDestroyWindow(window_);
 }
 
-void Sf50RouteWindow::update(const std::optional<protocol::Sf50Systems>& systems,
-                             const std::optional<protocol::Sf50Route>& route) {
-  systems_ = systems;
-  if (!route || !route_ || route->first != route_->first || route->total != route_->total) page_ = 0;
+void CockpitRouteWindow::update(bool available, const std::optional<protocol::Sf50Systems>& avionics,
+                                const std::optional<protocol::CockpitRoute>& route,
+                                const std::optional<protocol::CockpitRoute>& secondary,
+                                std::vector<std::string> readback) {
+  available_ = available;
+  systems_ = avionics;
+  readback_ = std::move(readback);
+  if (readback_.empty()) showSystems_ = false;
+  if (!secondary) showSecondary_ = false;
+  const auto& next = showSecondary_ ? secondary : route;
+  const auto& previous = visibleRoute();
+  if (!next || !previous || next->first != previous->first || next->total != previous->total ||
+      page_ * kRows >= next->legs.size()) page_ = 0;
   route_ = route;
-  if (route_ && page_ * kRows >= route_->legs.size()) page_ = 0;
-  if (!systems_ && window_ && XPLMGetWindowIsVisible(window_)) XPLMSetWindowIsVisible(window_, 0);
+  secondary_ = secondary;
+  if (!available_ && window_ && XPLMGetWindowIsVisible(window_)) XPLMSetWindowIsVisible(window_, 0);
 }
 
-void Sf50RouteWindow::toggle() {
-  if (!window_ || !systems_) return;
+const std::optional<protocol::CockpitRoute>& CockpitRouteWindow::visibleRoute() const {
+  return showSecondary_ ? secondary_ : route_;
+}
+
+void CockpitRouteWindow::toggle() {
+  if (!window_ || !available_) return;
   const bool show = XPLMGetWindowIsVisible(window_) == 0;
   XPLMSetWindowIsVisible(window_, show);
   if (show) XPLMBringWindowToFront(window_);
 }
 
-void Sf50RouteWindow::draw(XPLMWindowID window, void* refcon) {
-  const auto& self = *static_cast<Sf50RouteWindow*>(refcon);
+void CockpitRouteWindow::draw(XPLMWindowID window, void* refcon) {
+  const auto& self = *static_cast<CockpitRouteWindow*>(refcon);
   int left{}, top{}, right{}, bottom{};
   XPLMGetWindowGeometry(window, &left, &top, &right, &bottom);
   XPLMDrawTranslucentDarkBox(left, top, right, bottom);
   float body[]{0.94F, 0.94F, 0.97F};
   float active[]{0.39F, 0.88F, 0.77F};
   float inactive[]{0.53F, 0.57F, 0.62F};
-  XPLMDrawString(active, left + 22, top - 34, "Host autopilot", nullptr, xplmFont_Proportional);
+  if (!self.readback_.empty()) {
+    XPLMDrawTranslucentDarkBox(left + kTabX, top - kTabTop, left + kTabX + kButtonWidth, top - kTabBottom);
+    XPLMDrawString(active, left + kTabX + 8, top - 39, self.showSystems_ ? "Show route" : "Show systems",
+                    nullptr, xplmFont_Proportional);
+  }
+  if (self.secondary_ && !self.showSystems_) {
+    XPLMDrawTranslucentDarkBox(left + kDeviceX, top - kTabTop, left + kDeviceX + kButtonWidth, top - kTabBottom);
+    XPLMDrawString(active, left + kDeviceX + 8, top - 39, self.showSecondary_ ? "Show pilot plan" : "Show copilot plan",
+                    nullptr, xplmFont_Proportional);
+  }
+  if (self.showSystems_) {
+    XPLMDrawString(active, left + 22, top - 39, "Host cockpit systems", nullptr, xplmFont_Proportional);
+    int y = top - 74;
+    for (const auto& line : self.readback_) {
+      XPLMDrawString(body, left + 22, y, line.c_str(), nullptr, xplmFont_Proportional);
+      y -= 23;
+    }
+    return;
+  }
+  if (self.systems_) XPLMDrawString(active, left + 22, top - 34, "Host autopilot", nullptr, xplmFont_Proportional);
   std::string modes;
   std::string armed;
   const auto states = self.systems_ ? self.systems_->modes : 0;
@@ -81,19 +117,20 @@ void Sf50RouteWindow::draw(XPLMWindowID window, void* refcon) {
     line += protocol::kSf50ApLabels[i];
   }
   if (modes.empty()) modes = "No active modes";
-  XPLMDrawString(body, left + 22, top - 54, modes.c_str(), nullptr, xplmFont_Proportional);
+  if (self.systems_) XPLMDrawString(body, left + 22, top - 54, modes.c_str(), nullptr, xplmFont_Proportional);
   if (!armed.empty()) {
     armed = "Armed  " + armed;
     XPLMDrawString(body, left + 22, top - 72, armed.c_str(), nullptr, xplmFont_Proportional);
   }
-  XPLMDrawString(active, left + 22, top - 98, "Host G1000 flight plan", nullptr, xplmFont_Proportional);
-  if (!self.route_ || self.route_->legs.empty()) {
+  XPLMDrawString(active, left + 22, top - 98, "Host flight plan", nullptr, xplmFont_Proportional);
+  const auto& plan = self.visibleRoute();
+  if (!plan || plan->legs.empty()) {
     XPLMDrawString(body, left + 22, top - 127,
-                    self.route_ ? "No active flight plan" : "Waiting for host flight plan", nullptr, xplmFont_Proportional);
+                    plan ? "No active flight plan" : "Waiting for host flight plan", nullptr, xplmFont_Proportional);
     return;
   }
 
-  const auto& route = *self.route_;
+  const auto& route = *plan;
   const auto first = self.page_ * kRows;
   const auto last = std::min(first + kRows, route.legs.size());
   const auto summary = std::to_string(route.first + first + 1) + "-" + std::to_string(route.first + last) +
@@ -120,21 +157,32 @@ void Sf50RouteWindow::draw(XPLMWindowID window, void* refcon) {
     XPLMDrawString(color, left + x + 8, top - kPaginationTop - 16, name, nullptr, xplmFont_Proportional);
   };
   button(kPreviousButton, "Previous", self.page_ ? active : inactive);
-  button(kActiveButton, "Active leg", route.active != protocol::kSf50Unavailable ? active : inactive);
+  button(kActiveButton, "Active leg", route.active != protocol::kNoActiveRouteLeg ? active : inactive);
   button(kNextButton, "Next", last < route.legs.size() ? active : inactive);
 }
 
-int Sf50RouteWindow::mouse(XPLMWindowID window, int x, int y, XPLMMouseStatus status, void* refcon) {
+int CockpitRouteWindow::mouse(XPLMWindowID window, int x, int y, XPLMMouseStatus status, void* refcon) {
   if (status != xplm_MouseDown) return 1;
-  auto& self = *static_cast<Sf50RouteWindow*>(refcon);
-  if (!self.route_) return 1;
+  auto& self = *static_cast<CockpitRouteWindow*>(refcon);
   int left{}, top{}, right{}, bottom{};
   XPLMGetWindowGeometry(window, &left, &top, &right, &bottom);
   x -= left;
   y = top - y;
+  if (!self.readback_.empty() && x >= kTabX && x < kTabX + kButtonWidth && y >= kTabTop && y < kTabBottom) {
+    self.showSystems_ = !self.showSystems_;
+    return 1;
+  }
+  if (self.showSystems_) return 1;
+  if (self.secondary_ && x >= kDeviceX && x < kDeviceX + kButtonWidth && y >= kTabTop && y < kTabBottom) {
+    self.showSecondary_ = !self.showSecondary_;
+    self.page_ = 0;
+    return 1;
+  }
+  const auto& plan = self.visibleRoute();
+  if (!plan) return 1;
   if (y < kPaginationTop || y >= kPaginationBottom) return 1;
   const auto hit = [x](int button) { return x >= button && x < button + kButtonWidth; };
-  const auto& route = *self.route_;
+  const auto& route = *plan;
   if (hit(kPreviousButton) && self.page_ > 0) --self.page_;
   else if (hit(kNextButton) && (self.page_ + 1) * kRows < route.legs.size()) ++self.page_;
   else if (hit(kActiveButton) && route.active >= route.first &&

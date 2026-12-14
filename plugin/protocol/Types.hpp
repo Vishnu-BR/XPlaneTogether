@@ -32,6 +32,10 @@ enum class MessageKind : std::uint8_t {
   Sf50Input = 17,
   Sf50SystemsSnapshot = 18,
   Sf50RouteSnapshot = 19,
+  PanelInput = 20,
+  PanelSnapshot = 21,
+  SharedRouteSnapshot = 22,
+  SecondaryRouteSnapshot = 23,
 };
 
 struct Packet {

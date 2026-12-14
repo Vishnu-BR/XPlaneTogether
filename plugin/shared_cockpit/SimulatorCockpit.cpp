@@ -1,5 +1,7 @@
 #include "shared_cockpit/SimulatorCockpit.hpp"
 
+#include <XPLMNavigation.h>
+
 #include "aircraft_profiles/AircraftProfile.hpp"
 
 #include <XPLMGraphics.h>
@@ -231,6 +233,18 @@ void SimulatorCockpit::unloadSf50Profile() {
   sf50Mirrored_ = false;
 }
 
+bool SimulatorCockpit::loadExpandedProfile() {
+  expanded_.emplace(airframe());
+  if (expanded_->ready()) return true;
+  expanded_.reset();
+  return false;
+}
+
+void SimulatorCockpit::unloadExpandedProfile() {
+  expanded_.reset();
+  expandedMirrored_ = false;
+}
+
 std::optional<std::string> SimulatorCockpit::groundFlightConfig(std::string_view airframe,
                                                                 const protocol::AircraftState& position) const {
   if (!XPLMFindSymbol("XPLMInitFlight")) return std::nullopt;
@@ -282,10 +296,40 @@ protocol::CockpitSystems SimulatorCockpit::captureSystems() const {
   return systems;
 }
 
+std::optional<protocol::CockpitRoute> SimulatorCockpit::captureRoute(bool secondary) const {
+  using PlanQuery = int(*)(int);
+  using Entry = void(*)(int, int, XPLMNavType*, char*, XPLMNavRef*, int*, float*, float*);
+  static const auto countEntries = reinterpret_cast<PlanQuery>(XPLMFindSymbol("XPLMCountFMSFlightPlanEntries"));
+  static const auto activeEntry = reinterpret_cast<PlanQuery>(XPLMFindSymbol("XPLMGetDestinationFMSFlightPlanEntry"));
+  static const auto entryInfo = reinterpret_cast<Entry>(XPLMFindSymbol("XPLMGetFMSFlightPlanEntryInfo"));
+  if (secondary && (!countEntries || !activeEntry || !entryInfo)) return std::nullopt;
+  constexpr int secondaryPlan = 1;  // SDK xplm_Fpl_CoPilot_Primary.
+  const int entries = secondary ? countEntries(secondaryPlan) : XPLMCountFMSEntries();
+  protocol::CockpitRoute route;
+  const int count = std::clamp(entries, 0, static_cast<int>(protocol::kCockpitMaxPlanLegs));
+  const int destination = secondary ? activeEntry(secondaryPlan) : XPLMGetDestinationFMSEntry();
+  route.total = static_cast<std::uint8_t>(count);
+  if (destination >= 0 && destination < count) route.active = static_cast<std::uint8_t>(destination);
+  const int capacity = static_cast<int>(protocol::kCockpitRouteLegs);
+  const int first = std::clamp(route.active == protocol::kNoActiveRouteLeg ? 0 : route.active - 8,
+                               0, std::max(0, count - capacity));
+  route.first = static_cast<std::uint8_t>(first);
+  for (int i = first; i < std::min(first + capacity, count); ++i) {
+    protocol::CockpitRouteLeg leg;
+    std::array<char, 256> ident{};
+    if (secondary) entryInfo(secondaryPlan, i, nullptr, ident.data(), nullptr, &leg.feet, nullptr, nullptr);
+    else XPLMGetFMSEntryInfo(i, nullptr, ident.data(), nullptr, &leg.feet, nullptr, nullptr);
+    for (std::size_t cell = 0; cell < leg.ident.size() && ident[cell] != '\0'; ++cell) leg.ident[cell] = ident[cell];
+    route.legs.push_back(leg);
+  }
+  return route;
+}
+
 SimulatorCockpit::SavedFlight SimulatorCockpit::saveFlight(const protocol::AircraftState& pose) const {
   return {capture(pose), captureSystems(), b738_ ? b738_->capture() : std::nullopt,
           b738_ ? b738_->levers() : std::nullopt, b738_ ? std::optional{b738_->avionics().overhead()} : std::nullopt,
-          sf50_ ? std::optional{sf50_->systems()} : std::nullopt};
+          sf50_ ? std::optional{sf50_->systems()} : std::nullopt,
+          expanded_ ? std::optional{expanded_->capture()} : std::nullopt};
 }
 
 void SimulatorCockpit::restoreSettings(const SavedFlight& saved) {
@@ -295,6 +339,7 @@ void SimulatorCockpit::restoreSettings(const SavedFlight& saved) {
   if (b738_ && saved.b738Levers) b738_->mirrorLevers(*saved.b738Levers, protocol::kB738AllLevers);
   if (b738_ && saved.b738Overhead) b738_->avionics().mirror(*saved.b738Overhead);
   if (sf50_ && saved.sf50Systems) sf50_->mirror(*saved.sf50Systems);
+  if (expanded_ && saved.panel) expanded_->mirror(*saved.panel, {}, true);
 }
 
 protocol::FlightControls SimulatorCockpit::controls() const {
@@ -345,7 +390,8 @@ void SimulatorCockpit::applyInstruments(const protocol::CockpitSnapshot& snapsho
   set(trueAir_, snapshot.trueAirspeed);
   set(vs_, snapshot.verticalSpeedFpm);
   set(parking_, snapshot.parkingBrake);
-  if (restoring || !b738LeversMirrored_) set(flap_, snapshot.flapHandle);
+  const bool panelMirrorsFlaps = expandedMirrored_ && expanded_ && expanded_->mirrorsFlaps();
+  if (restoring || (!b738LeversMirrored_ && !panelMirrorsFlaps)) set(flap_, snapshot.flapHandle);
   if (restoring || (!b738LeversMirrored_ && !sf50Mirrored_))
     set(gear_, static_cast<int>((snapshot.switches & 4) != 0));
   set(avionics_, static_cast<int>((snapshot.switches & 1) != 0));
@@ -396,6 +442,12 @@ void SimulatorCockpit::mirrorSf50(const protocol::Sf50Systems& systems, bool ski
   if (!physics_.active() || !sf50_) return;
   sf50Mirrored_ = true;
   sf50_->mirror(systems, skipGear);
+}
+
+bool SimulatorCockpit::mirrorPanel(const protocol::PanelState& panel, ExpandedPanel::Time now) {
+  if (!physics_.active() || !expanded_ || !saved_ || !saved_->panel || !expanded_->mirror(panel, now)) return false;
+  expandedMirrored_ = true;
+  return true;
 }
 
 void SimulatorCockpit::applySystems(const protocol::CockpitSystems& systems, bool restoring) {
@@ -455,6 +507,7 @@ void SimulatorCockpit::returnControls() { input_.restore(); }
 void SimulatorCockpit::restore(bool restorePose) {
   returnControls();
   if (b738_) b738_->avionics().releaseApu();
+  if (expanded_) expanded_->resetInputs();
   if (saved_ && physics_.active() && restorePose) {
     applyPose(saved_->snapshot.pose);
     applyInstruments(saved_->snapshot, false, true);
@@ -464,6 +517,7 @@ void SimulatorCockpit::restore(bool restorePose) {
       b738_->mirrorLevers(*saved_->b738Levers, protocol::kB738AllLevers);
     if (b738OverheadMirrored_ && b738_ && saved_->b738Overhead) b738_->avionics().mirror(*saved_->b738Overhead);
     if (sf50Mirrored_ && sf50_ && saved_->sf50Systems) sf50_->mirror(*saved_->sf50Systems);
+    if (expandedMirrored_ && expanded_ && saved_->panel) expanded_->mirror(*saved_->panel, {}, true);
   }
   physics_.restore();
   saved_.reset();
@@ -472,6 +526,7 @@ void SimulatorCockpit::restore(bool restorePose) {
   b738LeversMirrored_ = false;
   b738OverheadMirrored_ = false;
   sf50Mirrored_ = false;
+  expandedMirrored_ = false;
 }
 
 bool SimulatorCockpit::applyCommand(protocol::CockpitCommand id) {

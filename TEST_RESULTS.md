@@ -1,5 +1,13 @@
 # Test results
 
+## 2026-12-14 Expanded controls for the stock C172 SP, 737-800 and Vision SF50
+
+- The macOS ARM64 and Windows x64 plugin, network tester, and protocol test executable compiled. Static checks compared the new mappings with the installed cockpit objects, aircraft scripts, and simulator catalogs. Automated test execution and live simulator checks were deferred.
+- In the stock C172 SP, test the guest's GNS navigation keys and both flight-plan views against the host, with the host operating its native menus as needed. Verify mouse flaps, fuel selector, boost pump, autopilot, and a magneto start and release. Disconnect during a held starter command and check that the simulator releases it.
+- In the stock 737-800, compare both EFIS panels, the pressurization selectors, radio tuning, autopilot readback, and autobrake after inputs from both seats. In a test flight, verify starter and fuel condition controls, guarded oxygen and exit lights, and the engine/APU fire arm and discharge controls using the stock interlocks.
+- In the stock Vision Jet, check G1000 softkeys, pan, range, display reversion, and illumination. In a separate test flight, exercise guest engine ignition/start, the fire-suppression guard and switch, and CAPS. Compare the native change on the host with **Shared route and systems** on the guest.
+- Repeat the control checks with each platform hosting and with the other seat flying. On leave and peer loss, check restoration of mapped guest settings and release of held commands and simulator overrides.
+
 ## 2026-12-14 Stock Cirrus Vision SF50 shared cockpit preview
 
 - The macOS ARM64 and Windows x64 plugin, network tester, and protocol test executable compiled. The command and dataref mappings were checked against the installed stock aircraft object, aircraft scripts, and SDK catalogs. Test execution and simulator loading were deferred.

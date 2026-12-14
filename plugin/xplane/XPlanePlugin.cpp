@@ -5,7 +5,7 @@
 #include "networking/SeparateSession.hpp"
 #include "shared_cockpit/SharedFlight.hpp"
 #include "ui/B738FmcWindow.hpp"
-#include "ui/Sf50RouteWindow.hpp"
+#include "ui/CockpitRouteWindow.hpp"
 #include "ui/Clipboard.hpp"
 #include "xplane/LocalAircraft.hpp"
 #endif
@@ -42,7 +42,7 @@ struct PluginState {
   std::unique_ptr<xpt::network::SeparateSession> session;
   std::unique_ptr<xpt::shared_cockpit::SharedFlight> cockpit;
   std::unique_ptr<xpt::ui::B738FmcWindow> fmc;
-  std::unique_ptr<xpt::ui::Sf50RouteWindow> sf50Route;
+  std::unique_ptr<xpt::ui::CockpitRouteWindow> routeWindow;
   std::unique_ptr<xpt::xplane::LocalAircraft> reader;
   xpt::network::SessionView view;
   xpt::sync::AircraftInterpolator interpolator;
@@ -62,7 +62,7 @@ struct PluginState {
 PluginState state;
 std::array menuActions{Action::Create, Action::Copy, Action::Join, Action::Apply, Action::Disconnect,
                        Action::Invite, Action::Accept, Action::Leave, Action::Transfer, Action::Reclaim,
-                       Action::DeclineTransfer, Action::B738Fmc, Action::Sf50Route};
+                       Action::DeclineTransfer, Action::B738Fmc, Action::SharedRoute};
 
 void log(const std::string& message) {
   XPLMDebugString(("XPlaneTogether: " + message + "\n").c_str());
@@ -167,11 +167,13 @@ void onAction(Action action) {
     }
     return;
   }
-  if (action == Action::Sf50Route) {
-    if (state.cockpit && state.cockpit->sf50Systems()) {
-      if (!state.sf50Route) state.sf50Route = std::make_unique<xpt::ui::Sf50RouteWindow>();
-      state.sf50Route->update(state.cockpit->sf50Systems(), state.cockpit->sf50Route());
-      state.sf50Route->toggle();
+  if (action == Action::SharedRoute) {
+    if (state.cockpit && state.cockpit->routeAvailable()) {
+      if (!state.routeWindow) state.routeWindow = std::make_unique<xpt::ui::CockpitRouteWindow>();
+      state.routeWindow->update(state.cockpit->routeAvailable(), state.cockpit->sf50Systems(),
+                                state.cockpit->sharedRoute(), state.cockpit->secondaryRoute(),
+                                state.cockpit->panelReadback());
+      state.routeWindow->toggle();
     }
     return;
   }
@@ -243,7 +245,7 @@ void updateWindow() {
     std::copy(enabledCockpit.begin(), enabledCockpit.end(),
               enabled.begin() + static_cast<std::size_t>(Action::Invite));
     enabled[static_cast<std::size_t>(Action::B738Fmc)] = state.cockpit->b738Fmc().mcpLights.has_value();
-    enabled[static_cast<std::size_t>(Action::Sf50Route)] = state.cockpit->sf50Systems().has_value();
+    enabled[static_cast<std::size_t>(Action::SharedRoute)] = state.cockpit->routeAvailable();
   }
   lines.push_back(std::move(status));
   if (!state.view.error.empty()) lines.push_back(state.view.error.substr(0, 100));
@@ -294,7 +296,7 @@ void registerCommands() {
       "Apply XPlaneTogether response from clipboard", "Disconnect XPlaneTogether session",
       "Invite peer into my cockpit", "Accept shared cockpit invitation", "Decline or leave shared cockpit",
       "Request, offer, accept or return flight controls", "Host emergency reclaim flight controls",
-      "Decline shared-cockpit flight controls", "Open shared 737 FMC and MCP", "Open shared Vision Jet route"};
+      "Decline shared-cockpit flight controls", "Open shared 737 FMC and MCP", "Open shared flight plan and systems"};
   for (std::size_t i = 0; i < names.size(); ++i) {
     state.commands[i] = XPLMCreateCommand(names[i], descriptions[i]);
     XPLMRegisterCommandHandler(state.commands[i], commandHandler, 1, i == 0 ? nullptr : &menuActions[i - 1]);
@@ -361,8 +363,9 @@ float flightLoop(float, float, int, void*) {
   }
   if (state.cockpit) state.cockpit->update(state.view, state.localAircraft, remote, now);
   if (state.fmc && state.cockpit && refresh) state.fmc->update(state.cockpit->b738Fmc());
-  if (state.sf50Route && state.cockpit && refresh)
-    state.sf50Route->update(state.cockpit->sf50Systems(), state.cockpit->sf50Route());
+  if (state.routeWindow && state.cockpit && refresh)
+    state.routeWindow->update(state.cockpit->routeAvailable(), state.cockpit->sf50Systems(),
+                              state.cockpit->sharedRoute(), state.cockpit->secondaryRoute(), state.cockpit->panelReadback());
 #if XPT_HAS_XPMP2
   if (remote && (!state.cockpit || !state.cockpit->hidePeer())) updateTraffic(*remote, now);
   else removeTraffic();
@@ -379,7 +382,7 @@ void disablePlugin() {
   if (state.preflightLoop) XPLMDestroyFlightLoop(state.preflightLoop);
   state.preflightLoop = nullptr;
   state.fmc.reset();
-  state.sf50Route.reset();
+  state.routeWindow.reset();
   state.cockpit.reset();
   state.session.reset();
   state.reader.reset();
@@ -415,7 +418,7 @@ PLUGIN_API int XPluginStart(char* outName, char* outSignature, char* outDescript
   constexpr std::array labels{"Create session", "Copy session code", "Join from clipboard",
       "Apply clipboard response", "Disconnect", "Invite to my cockpit", "Accept cockpit invite",
       "Decline or leave cockpit", "Request, offer or return controls", "Host emergency reclaim", "Decline controls",
-      "Shared 737 FMC / MCP", "Vision Jet Route"};
+      "Shared 737 FMC / MCP", "Shared route and systems"};
   for (std::size_t i = 0; i < labels.size(); ++i)
     XPLMAppendMenuItem(state.menu, labels[i], &menuActions[i], 0);
   registerCommands();

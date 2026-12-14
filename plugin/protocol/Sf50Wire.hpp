@@ -45,23 +45,8 @@ struct Sf50Systems {
   Sf50Systems() { positions.fill(kSf50Unavailable); }
 };
 
-inline constexpr std::size_t kSf50RouteLegs = 44;
-inline constexpr std::size_t kSf50MaxPlanLegs = 100;
-struct Sf50RouteLeg {
-  std::array<char, 8> ident{};
-  int feet{};
-};
-struct Sf50Route {
-  std::uint8_t first{};
-  std::uint8_t total{};
-  std::uint8_t active{kSf50Unavailable};
-  std::vector<Sf50RouteLeg> legs;
-};
-
 [[nodiscard]] std::array<std::byte, 2> encodeSf50Input(Sf50Input input);
 [[nodiscard]] std::optional<Sf50Input> decodeSf50Input(std::span<const std::byte> body);
 [[nodiscard]] std::vector<std::byte> encodeSf50Systems(const Sf50Systems& systems);
 [[nodiscard]] std::optional<Sf50Systems> decodeSf50Systems(std::span<const std::byte> body);
-[[nodiscard]] std::vector<std::byte> encodeSf50Route(const Sf50Route& route);
-[[nodiscard]] std::optional<Sf50Route> decodeSf50Route(std::span<const std::byte> body);
 }

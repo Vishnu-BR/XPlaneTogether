@@ -18,7 +18,7 @@ constexpr std::array<Button, static_cast<std::size_t>(Action::Count)> buttons{{
     {190, 211, 160, "Host emergency reclaim"},
     {360, 211, 150, "Decline controls"},
     {360, 63, 150, "Shared 737 FMC / MCP"},
-    {360, 63, 150, "Vision Jet Route"},
+    {360, 133, 150, "Shared route and systems"},
 }};
 constexpr int kButtonHeight = 29;
 }

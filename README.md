@@ -28,7 +28,11 @@ The 737 supports guest MCP mode commands, including LNAV, VNAV, VOR/LOC, APP, CM
 
 The stock Laminar Cirrus Vision SF50 preview shares batteries and generators, the fuel selector, exterior lights, parking brake, gear and flaps, bleed and fresh air, cabin fan and dump, oxygen, and probe, inlet, wing, and windshield heat. Either player can operate the mapped buttons while the other flies. The host applies the AP, FD, HDG, NAV, APR, ALT, VNV, VS, FLC, level, yaw damper, and pitch-step commands.
 
-The guest can tune radios and forward the supported G1000 pilot PFD and center MFD controls, including FPL, Direct-To, PROC, ENT, CLR, cursor, and FMS knobs. Open **Vision Jet Route** in the session window or **Plugins → XPlaneTogether** to see the host's active route and autopilot modes. The host sees the route editing dialogs. The guest's map range, panning, display selection, softkeys, brightness, and native displays remain local. The host operates engine start, fire suppression, and CAPS for the shared aircraft. The SF50 preview is build-verified and awaits live simulator validation.
+The guest can tune radios and use mapped G1000 pilot PFD and center MFD controls, including FPL, Direct-To, PROC, ENT, CLR, cursor, FMS knobs, softkeys, map pan and range, and display reversion. Engine ignition and start/stop, the guarded fire system, CAPS, and brightness controls also feed the host.
+
+The stock C172 SP preview adds the GNS 430 navigation buttons and knobs, mouse flaps, magnetos and starter, fuel selector and boost pump, autopilot buttons, and selected radio and lighting controls. The stock 737-800 preview adds both EFIS control panels, autobrake, passenger oxygen and exit lights, landing and flight altitude, cabin temperature, power selectors, radio tuning panels, wipers, starters, fuel condition levers, and the engine and APU fire panels.
+
+Open **Shared route and systems** for host waypoints, the active leg, and selected system indications on all three aircraft. When available, the C172 and 737 window can show the host's second flight plan. The 737's shared FMC window shows CDU text. Native GPS/CDU menus and display pages still run locally. Navigation inputs use the host's unit and its current menu. Route editing dialogs remain visible on the host. All three expanded profiles await simulator validation.
 
 See [TEST_RESULTS.md](TEST_RESULTS.md) for results and [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for preview limits.
 

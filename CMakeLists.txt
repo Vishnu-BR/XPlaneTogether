@@ -34,6 +34,7 @@ add_library(xpt_core STATIC
   plugin/protocol/src/CockpitWire.cpp
   plugin/protocol/src/B738AvionicsWire.cpp
   plugin/protocol/src/Sf50Wire.cpp
+  plugin/protocol/src/CockpitPanelWire.cpp
   plugin/session/src/ControlOwnership.cpp
   plugin/session/src/CockpitLink.cpp
   plugin/session/src/B738LeverSync.cpp
@@ -107,10 +108,11 @@ if(XPT_BUILD_PLUGIN)
     plugin/shared_cockpit/B738Cockpit.cpp
     plugin/shared_cockpit/B738Avionics.cpp
     plugin/shared_cockpit/Sf50Cockpit.cpp
+    plugin/shared_cockpit/ExpandedPanel.cpp
     plugin/shared_cockpit/SimulatorCockpit.cpp
     plugin/ui/NativeWindow.cpp
     plugin/ui/B738FmcWindow.cpp
-    plugin/ui/Sf50RouteWindow.cpp
+    plugin/ui/CockpitRouteWindow.cpp
   )
   target_include_directories(XPlaneTogether PRIVATE
     plugin
