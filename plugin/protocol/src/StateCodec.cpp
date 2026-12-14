@@ -111,7 +111,9 @@ std::optional<AircraftState> decodeAircraftState(std::span<const std::byte> byte
 
 std::vector<std::byte> encodeFlightControls(const FlightControls& c) {
   Writer w; w.value(c.pitch); w.value(c.roll); w.value(c.yaw);
-  for (auto v : c.throttles) w.value(v); for (auto v : c.mixtures) w.value(v); for (auto v : c.propellers) w.value(v);
+  for (auto v : c.throttles) w.value(v);
+  for (auto v : c.mixtures) w.value(v);
+  for (auto v : c.propellers) w.value(v);
   w.value(c.leftBrake); w.value(c.rightBrake); w.value(c.pitchTrim); w.value(c.rollTrim); w.value(c.yawTrim); w.value(c.collective);
   return std::move(w.bytes);
 }

@@ -6,6 +6,6 @@
 - Shared cockpit has safe ownership/transition primitives but no complete snapshot, aircraft load, system adapter, or guest physics implementation.
 - Baseline aircraft profiles are not evidence of cockpit compatibility.
 - Automatic reconnect and network quality metrics beyond libdatachannel RTT/byte counters are incomplete.
-- Windows workflow is unverified and may require dependency/build fixes.
+- Windows x64 packages passed static binary and archive inspection. Windows execution and simulator testing are pending.
 - macOS binaries are ad-hoc/un-signed development artifacts and have not been notarized.
 - Direct P2P may fail behind symmetric NAT/CGNAT. There is deliberately no TURN fallback.

@@ -17,12 +17,13 @@ Updated: 2026-12-14 IST
 | M10 airborne switching | NOT STARTED | Requires proven ground transitions and two-computer simulator tests |
 | M11 complete UI/diagnostics | IN PROGRESS | Native Separate Aircraft window provides create, copy, join, apply, disconnect and status. Full metrics remain |
 | M12 reliability/tests | IN PROGRESS | 15 core tests pass. Live local host and join tests pass. Reconnect and network loss stress testing remain |
-| M13 Mac/Windows builds | IN PROGRESS | ARM64 Mac build verified; Windows GitHub Actions workflow written but not run |
-| M14 packaging | IN PROGRESS | macOS packaging script present; signing/notarization and Windows artifact pending |
-| M15 two-computer flight | NOT STARTED | Requires friend/Windows build and simulator testing |
+| M13 Mac/Windows builds | BUILD VERIFIED | ARM64 Mac build tested in X-Plane. Windows plugin and tester cross-compiled and passed x64 architecture, import and export inspection |
+| M14 packaging | BUILD VERIFIED | macOS and Windows x64 plugin and network tester ZIPs passed archive integrity checks |
+| M15 two-computer flight | NOT STARTED | Mac-to-Windows internet and simulator tests are pending |
 
 Pinned sources:
 
 - X-Plane SDK `xpsdk_4.4.0-r2` / `ed88aed734106466436ba9efd9a87332fbd9808e`
 - XPMP2 `v3.8.0` / `bdad266b0c0a77733378f6ad783a013c7247a87c`
 - libdatachannel `v0.24.6` / `6b1e2e620f1e37f0eafeee702eaea0043cb305fd`
+- Windows OpenSSL `openssl-3.6.3` / `aae016bfd52fcad2bc9657c2c782cfdf73b1ed5f`

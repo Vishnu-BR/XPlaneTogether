@@ -18,29 +18,30 @@ jobs:
           vcpkgGitCommitId: 01f602195983451bc83e72f4214af2cbc495aa94
       - name: Install static OpenSSL
         shell: pwsh
-        run: vcpkg install openssl:x64-windows-static
+        run: |
+          & "$env:VCPKG_ROOT/vcpkg.exe" install openssl:x64-windows-static-md
       - name: Configure
         shell: pwsh
         run: >-
-          cmake -S . -B build/windows -G Ninja
-          -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64
           -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-          -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
           -DXPT_BUILD_PLUGIN=ON
           -DXPT_BUILD_NETWORK=ON
           -DXPT_ENABLE_XPMP2=ON
       - name: Build and test
         shell: pwsh
         run: |
-          cmake --build build/windows --parallel
-          ctest --test-dir build/windows --output-on-failure
+          cmake --build build/windows --config Release --parallel
+          ctest --test-dir build/windows -C Release --output-on-failure
+          build/windows/XPlaneTogether-NetworkTester.exe self-test
+          build/windows/XPlaneTogether-NetworkTester.exe session-self-test
       - name: Stage packages
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force build/windows/package/NetworkTester | Out-Null
-          Copy-Item build/windows/XPlaneTogether-NetworkTester.exe build/windows/package/NetworkTester/
-          Compress-Archive build/windows/package/XPlaneTogether/* build/windows/XPlaneTogether-Windows.zip
-          Compress-Archive build/windows/package/NetworkTester/* build/windows/XPlaneTogether-NetworkTester-Windows.zip
+        run: >-
+          cmake "-DBUILD_DIR=$pwd/build/windows" "-DOUTPUT_DIR=$pwd/build/windows"
+          "-DOPENSSL_LICENSE=$env:VCPKG_ROOT/installed/x64-windows-static-md/share/openssl/copyright"
+          -P scripts/package_windows.cmake
       - uses: actions/upload-artifact@v4
         with:
           name: XPlaneTogether-Windows-x64

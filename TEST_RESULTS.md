@@ -1,5 +1,12 @@
 # Test results
 
+## 2026-12-14 Windows x64 Separate Aircraft build
+
+- Cross-compiled the plugin and standalone tester on macOS with MinGW-w64 14.0.0 and GCC 16.2.0. Both are Windows PE32+ x86-64 binaries.
+- The plugin exports all five XPLM entry points and imports the simulator's `XPLM_64.dll`. Both binaries use Windows system libraries and statically link OpenSSL 3.6.3 and the MinGW C++ runtime.
+- Both ZIPs passed archive integrity checks. The plugin ZIP contains the `XPlaneTogether/win_x64/XPlaneTogether.xpl` layout, the CSL fallback, and installation and license files.
+- Windows runtime, X-Plane loading on Windows and flight between the two computers are pending.
+
 ## 2026-12-14 Separate Aircraft on macOS ARM64
 
 - Release build passed and `xpt_tests` passed 15/15 cases. The plugin and tester are both ARM64. The plugin links macOS system libraries and frameworks, with OpenSSL statically linked.

@@ -19,6 +19,14 @@ option(XPT_BUILD_NETWORK "Build WebRTC transport and tester" ON)
 option(XPT_BUILD_TESTS "Build simulator-independent tests" ON)
 option(XPT_ENABLE_XPMP2 "Build remote-aircraft rendering support" ON)
 
+if(MINGW)
+  # Ship binaries without MinGW runtime DLLs. The compiler provides C++ threads.
+  add_link_options(-static -static-libgcc -static-libstdc++)
+  set(MINGW_STDTHREADS_GENERATE_STDHEADERS OFF CACHE BOOL "Use the compiler's thread headers")
+  # XPMP2 bundles a helper with an older minimum CMake version.
+  set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
+endif()
+
 add_library(xpt_core STATIC
   plugin/core/src/Crc32.cpp
   plugin/protocol/src/Packet.cpp
@@ -61,7 +69,10 @@ if(XPT_BUILD_NETWORK)
 
     add_executable(xpt_network_tester tools/network_tester/main.cpp)
     target_link_libraries(xpt_network_tester PRIVATE xpt_network)
-    set_target_properties(xpt_network_tester PROPERTIES OUTPUT_NAME XPlaneTogether-NetworkTester)
+    set_target_properties(xpt_network_tester PROPERTIES
+      OUTPUT_NAME XPlaneTogether-NetworkTester
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<0:>"
+    )
   else()
     message(WARNING "libdatachannel not found; network targets disabled")
   endif()
@@ -77,7 +88,10 @@ if(XPT_BUILD_PLUGIN)
     set(XPMP2_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     set(INCLUDE_FMOD_SOUND OFF CACHE BOOL "" FORCE)
     add_subdirectory(dependencies/XPMP2 EXCLUDE_FROM_ALL)
-    set(XPT_XPMP_TARGET XPMP2)
+    if(MINGW)
+      # XPMP2's log formatter uses C99 conversions such as %zu.
+      target_compile_definitions(XPMP2 PRIVATE __USE_MINGW_ANSI_STDIO=1)
+    endif()
   endif()
 
   add_library(XPlaneTogether MODULE
@@ -123,12 +137,20 @@ if(XPT_BUILD_PLUGIN)
   else()
     target_sources(XPlaneTogether PRIVATE plugin/ui/ClipboardStub.cpp)
   endif()
+  if(WIN32)
+    set(XPT_PLUGIN_PLATFORM win_x64)
+  elseif(APPLE)
+    set(XPT_PLUGIN_PLATFORM mac_x64)
+  else()
+    set(XPT_PLUGIN_PLATFORM lin_x64)
+  endif()
+  set(XPT_PLUGIN_FOLDER "${CMAKE_BINARY_DIR}/package/XPlaneTogether/${XPT_PLUGIN_PLATFORM}")
   set_target_properties(XPlaneTogether PROPERTIES
     PREFIX ""
     SUFFIX ".xpl"
     OUTPUT_NAME "XPlaneTogether"
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/package/XPlaneTogether/mac_x64"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/package/XPlaneTogether/win_x64"
+    LIBRARY_OUTPUT_DIRECTORY "${XPT_PLUGIN_FOLDER}/$<0:>"
+    RUNTIME_OUTPUT_DIRECTORY "${XPT_PLUGIN_FOLDER}/$<0:>"
   )
   add_custom_command(TARGET XPlaneTogether POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/package/XPlaneTogether/Resources"
