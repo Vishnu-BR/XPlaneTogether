@@ -44,12 +44,14 @@ def verify_host(simulator, peer, systems):
     print("PASS X-Plane host: guest pitch drove host, emergency reclaim and peer loss released controls", flush=True)
 
 
-def verify_guest(simulator, peer, systems, connection_loss):
+def verify_guest(simulator, peer, systems, connection_loss, climb):
     peer.expect("COCKPIT_FIXTURE_INVITED", 10)
     path = "sim/operation/override/override_planepath"
     latitude = "sim/flightmodel/position/latitude"
+    elevation = "sim/flightmodel/position/elevation"
     radio = "sim/cockpit2/radios/actuators/com1_frequency_hz_833"
     starting_latitude = simulator.dataref(latitude)
+    starting_elevation = simulator.dataref(elevation)
     starting_radio = simulator.dataref(radio)
     settings = {
         "sim/cockpit2/radios/actuators/com1_standby_frequency_hz_833": 122800,
@@ -72,6 +74,12 @@ def verify_guest(simulator, peer, systems, connection_loss):
                8, "guest aircraft and COM1 to follow the host")
     if systems:
         eventually(lambda: read_settings(settings), 8, "standby radio, AP targets, barometer, pitot and transponder to mirror")
+    if climb:
+        eventually(lambda: simulator.dataref(elevation) - starting_elevation > 10
+                   and simulator.dataref("sim/flightmodel/position/indicated_airspeed") > 60
+                   and simulator.dataref("sim/flightmodel/position/theta") > 5,
+                   12, "guest altitude, IAS and pitch to follow the fixture host's climb")
+        print("PASS X-Plane guest: altitude, IAS and pitch followed an airborne host after ground entry", flush=True)
     leave_start = simulator.log_path.stat().st_size
     if connection_loss:
         peer.close()
@@ -80,6 +88,7 @@ def verify_guest(simulator, peer, systems, connection_loss):
         peer.expect("COCKPIT_FIXTURE_LEFT", 10)
     eventually(lambda: simulator.dataref(path)[0] == 0 and
                simulator.dataref(radio) == starting_radio and
+               abs(simulator.dataref(elevation) - starting_elevation) < 3.0 and
                abs(simulator.dataref(latitude) - starting_latitude) < 0.00004,
                8, "guest position, COM1 and override to be restored on leave")
     if systems:
@@ -94,11 +103,14 @@ def verify_guest(simulator, peer, systems, connection_loss):
             print("PASS X-Plane guest: extended cockpit settings mirrored and restored", flush=True)
 
 
-def smoke(simulator, binary, role, systems):
+def smoke(simulator, binary, role, systems, climb):
     start = simulator.log_path.stat().st_size
     original = clipboard()
     codes = set()
-    peer = FlightPeer(binary, "guest" if role == "host" else "host", mode="cockpit")
+    fixture = "host-climb" if climb else "host"
+    if role == "host":
+        fixture = "guest"
+    peer = FlightPeer(binary, fixture, mode="cockpit")
     try:
         simulator.command("create")
         invitation = copy_code(simulator, original)
@@ -115,7 +127,7 @@ def smoke(simulator, binary, role, systems):
         if role == "host":
             verify_host(simulator, peer, systems)
         else:
-            verify_guest(simulator, peer, systems, role == "guest-loss")
+            verify_guest(simulator, peer, systems, role == "guest-loss", climb)
     finally:
         try:
             peer.close()
@@ -135,11 +147,12 @@ def main():
     parser.add_argument("--port", type=int, default=8086)
     parser.add_argument("--role", choices=("host", "guest", "guest-loss", "both"), default="both")
     parser.add_argument("--systems", action="store_true", help="also exercise the extended cockpit systems")
+    parser.add_argument("--climb", action="store_true", help="simulate a host climb after parked guest entry")
     args = parser.parse_args()
     simulator = CockpitSimulator(args.log, args.port)
     roles = ("host", "guest") if args.role == "both" else (args.role,)
     for role in roles:
-        smoke(simulator, args.tester.resolve(), role, args.systems)
+        smoke(simulator, args.tester.resolve(), role, args.systems, args.climb)
 
 
 if __name__ == "__main__":

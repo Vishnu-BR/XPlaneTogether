@@ -6,11 +6,12 @@
 #include "protocol/StateCodec.hpp"
 #include "session/CockpitLink.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <thread>
 
-int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit) {
+int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool climb) {
   using namespace std::chrono_literals;
   using namespace xpt::protocol;
   using xpt::network::Channel;
@@ -109,8 +110,20 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit) {
       if (wasActive) {
         const double elapsed = std::chrono::duration<double>(now - activeSince).count();
         snapshot.pose.latitudeDeg += 0.00008 * std::sin(elapsed);
+        if (climb && elapsed > 3.0) {
+          const double climbingSeconds = std::min(elapsed - 3.0, 10.0);
+          snapshot.pose.latitudeDeg = parked->latitudeDeg + 0.00008 * std::sin(3.0) +
+                                      35.0 * (elapsed - 3.0) / 111'320.0;
+          snapshot.pose.altitudeMslM += climbingSeconds * 5.0;
+          snapshot.pose.pitchDeg = 6;
+          snapshot.pose.onGround = false;
+          snapshot.pose.linearVelocityMps = {0, climbingSeconds < 10.0 ? 5.0F : 0.0F, 35.0F};
+          snapshot.indicatedAirspeed = 68;
+          snapshot.trueAirspeed = 35;
+          snapshot.verticalSpeedFpm = climbingSeconds < 10.0 ? 984.0F : 0.0F;
+        }
       }
-      snapshot.parkingBrake = 1.0F;
+      snapshot.parkingBrake = snapshot.pose.onGround ? 1.0F : 0.0F;
       snapshot.mixture = 1.0F;
       snapshot.radios = {123450, 124000, 11300, 11010, 1200};
       transmit(Channel::Snapshots, cockpitPacket(MessageKind::StateSnapshot, link.id(), link.epoch(),

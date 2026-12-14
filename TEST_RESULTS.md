@@ -3,7 +3,9 @@
 ## 2026-12-14 Expanded cockpit systems preview
 
 - macOS ARM64 and Windows x64 release builds completed. The core suite passed 21/21 cases on macOS, including extended system snapshot validation.
+- The macOS network tester extracted from this ZIP passed both local test modes. The separate session test exchanged 119 aircraft updates in each direction and detected disconnect at both ends.
 - The stock C172 SP exposed the six datarefs used by the extended smoke test for COM1 standby, heading bug, altitude target, pilot barometer, pilot pitot heat, and transponder mode. Live synchronization and restoration of these fields require restarting X-Plane with the expanded build.
+- A fixture climb after a parked entry and guest-side recovery on host loss are available through `scripts/smoke_shared_cockpit_macos.py --role guest-loss --systems --climb <Log.txt> <tester>`. This test still needs a simulator run.
 
 ## 2026-12-14 Shared Cockpit preview
 
@@ -42,3 +44,10 @@
 - Development install load test: X-Plane `Log.txt` records `XPlaneTogether: plugin start` followed by a successful `Loaded:` line and the expected signature. A Steam-mediated run remained active without a plugin loader error. Native window interaction was not verified.
 
 At this checkpoint, testing covered plugin load, simulator-independent code and local WebRTC transport.
+
+## Two-computer acceptance checks
+
+1. On Windows, run the extracted tester's `self-test` and `session-self-test`. Then run `host` on one computer and `join` on the other and exchange the complete codes privately.
+2. Install the matching Mac and Windows plugin ZIPs. In the stock steam-gauge C172 at the same airport, verify both players see the other's Separate Aircraft traffic and that disconnect removes it.
+3. Reconnect, enter shared cockpit while parked, and check guest acceptance, displayed ownership, control offer and decline, handoff, emergency reclaim, and disconnect while the guest is flying. Swap the simulation host to exercise the other platform.
+4. Verify cockpit controls and settings in both directions using the expanded build, then leave and confirm the guest's parked flight and separate traffic return.
