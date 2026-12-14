@@ -2,160 +2,251 @@
 
 #include "core/BoundedQueue.hpp"
 #include "networking/Base64.hpp"
+#include "protocol/Types.hpp"
 
 #include <rtc/rtc.hpp>
 
+#include <algorithm>
 #include <array>
-#include <condition_variable>
 #include <iomanip>
-#include <map>
 #include <mutex>
 #include <random>
 #include <sstream>
+#include <stdexcept>
+#include <thread>
 
 namespace xpt::network {
 namespace {
-constexpr std::array<std::pair<Channel, const char*>, 5> kChannels{{
-  {Channel::Position, "position"}, {Channel::FlightControls, "controls"}, {Channel::CockpitCommands, "commands"},
-  {Channel::Snapshots, "snapshots"}, {Channel::Session, "session"}}};
+
+using namespace std::chrono_literals;
+constexpr std::array kLabels{"position", "controls", "commands", "snapshots", "session"};
+constexpr std::size_t kMaxMessage = protocol::kMaxPayloadBytes + 32;
 
 std::string randomId() {
-  std::random_device source; std::ostringstream out; out << std::hex << std::setfill('0');
-  for (int i = 0; i < 4; ++i) out << std::setw(8) << source();
+  std::random_device source;
+  std::ostringstream out;
+  out << std::hex << std::setfill('0');
+  for (int i = 0; i < 4; ++i) out << std::setw(8) << static_cast<std::uint32_t>(source());
   return out.str();
 }
-std::optional<Channel> channelFromLabel(const std::string& label) {
-  for (const auto& [channel, name] : kChannels) if (label == name) return channel;
-  return std::nullopt;
+
+struct Signaling {
+  std::string id;
+  rtc::Description description;
+};
+
+Signaling parseCode(std::string_view code, char role, rtc::Description::Type type) {
+  const auto first = code.find_first_not_of(" \t\r\n");
+  if (first == std::string_view::npos || code.size() > kMaxSignalCode)
+    throw std::invalid_argument("Missing or oversized session code");
+  const auto last = code.find_last_not_of(" \t\r\n");
+  code = code.substr(first, last - first + 1);
+  if (!code.starts_with("XPT1:")) throw std::invalid_argument("Unrecognized session code");
+  const auto body = base64Decode(code.substr(5));
+  if (!body || body->size() < 41 || !body->starts_with("XPT1\n") ||
+      (*body)[5] != role || (*body)[6] != '\n' || (*body)[39] != '\n')
+    throw std::invalid_argument(role == 'O' ? "Expected an invitation code" : "Expected a response code");
+  const auto id = body->substr(7, 32);
+  if (id.find_first_not_of("0123456789abcdef") != std::string::npos)
+    throw std::invalid_argument("Invalid session identifier");
+
+  rtc::Description description(body->substr(40), type);
+  if (!description.fingerprint() || description.candidates().empty() || !description.hasApplication() ||
+      description.mediaCount() != 1)
+    throw std::invalid_argument("Session code is missing direct ICE or DTLS information");
+  for (const auto& candidate : description.candidates()) {
+    if (candidate.type() == rtc::Candidate::Type::Relayed)
+      throw std::invalid_argument("Relay candidates are unsupported");
+  }
+  return {id, std::move(description)};
 }
-std::string makeCode(char type, const std::string& session, const rtc::Description& description) {
-  return "XPT1:" + base64Encode(std::string("XPT1\n") + type + "\n" + session + "\n" + static_cast<std::string>(description));
+
+struct Callbacks {
+  std::mutex mutex;
+  std::array<std::shared_ptr<rtc::DataChannel>, kLabels.size()> channels;
+  BoundedQueue<IncomingMessage> incoming{128};
+};
+
+void bindChannel(const std::shared_ptr<Callbacks>& callbacks, std::shared_ptr<rtc::DataChannel> channel) {
+  const std::string label = channel->label();
+  const auto found = std::find(kLabels.begin(), kLabels.end(), label);
+  if (found == kLabels.end()) return;
+  const auto index = static_cast<std::size_t>(found - kLabels.begin());
+  {
+    std::scoped_lock lock(callbacks->mutex);
+    if (callbacks->channels[index]) return;
+    callbacks->channels[index] = channel;
+  }
+  channel->onMessage([weak = std::weak_ptr(callbacks), kind = static_cast<Channel>(index)](rtc::message_variant message) {
+    auto* bytes = std::get_if<rtc::binary>(&message);
+    auto state = weak.lock();
+    if (!state || !bytes || bytes->empty() || bytes->size() > kMaxMessage) return;
+    IncomingMessage incoming{kind, std::move(*bytes), std::chrono::steady_clock::now()};
+    if (kind == Channel::Position) state->incoming.pushLatest(std::move(incoming));
+    else state->incoming.tryPush(std::move(incoming));
+  });
 }
-struct ParsedCode { char type; std::string session; std::string sdp; };
-std::optional<ParsedCode> parseCode(std::string_view code) {
-  if (!code.starts_with("XPT1:")) return std::nullopt;
-  auto decoded = base64Decode(code.substr(5)); if (!decoded || !decoded->starts_with("XPT1\n")) return std::nullopt;
-  const auto typeEnd = decoded->find('\n', 5); if (typeEnd == std::string::npos || typeEnd != 6) return std::nullopt;
-  const auto sessionEnd = decoded->find('\n', typeEnd + 1); if (sessionEnd == std::string::npos) return std::nullopt;
-  const char type = (*decoded)[5]; if (type != 'O' && type != 'A') return std::nullopt;
-  const auto session = decoded->substr(typeEnd + 1, sessionEnd - typeEnd - 1); if (session.size() != 32) return std::nullopt;
-  return ParsedCode{type, session, decoded->substr(sessionEnd + 1)};
+
+ConnectionState connectionState(rtc::PeerConnection::State state) {
+  using RtcState = rtc::PeerConnection::State;
+  switch (state) {
+    case RtcState::New: return ConnectionState::New;
+    case RtcState::Connecting: return ConnectionState::Connecting;
+    case RtcState::Connected: return ConnectionState::Connected;
+    case RtcState::Disconnected: return ConnectionState::Disconnected;
+    case RtcState::Failed: return ConnectionState::Failed;
+    case RtcState::Closed: return ConnectionState::Closed;
+  }
+  return ConnectionState::Failed;
 }
 }
 
 struct PeerTransport::Impl {
-  explicit Impl(const std::vector<std::string>& stunServers) : incoming(1024) {
-    rtc::Configuration config; for (const auto& server : stunServers) config.iceServers.emplace_back(server);
-    config.iceTransportPolicy = rtc::TransportPolicy::All; config.disableFingerprintVerification = false;
+  explicit Impl(const std::vector<std::string>& stunServers) {
+    rtc::Configuration config;
+    config.maxMessageSize = kMaxMessage;
+    config.disableAutoNegotiation = true;
+    for (const auto& server : stunServers) {
+      if (!server.starts_with("stun:")) throw std::invalid_argument("Only STUN servers are supported");
+      config.iceServers.emplace_back(server);
+    }
     peer = std::make_shared<rtc::PeerConnection>(config);
-    peer->onStateChange([this](rtc::PeerConnection::State next) {
-      { std::scoped_lock lock(mutex); state = convert(next); } changed.notify_all();
+    peer->onDataChannel([weak = std::weak_ptr(callbacks)](std::shared_ptr<rtc::DataChannel> channel) {
+      if (auto state = weak.lock()) bindChannel(state, std::move(channel));
     });
-    peer->onGatheringStateChange([this](rtc::PeerConnection::GatheringState next) {
-      if (next == rtc::PeerConnection::GatheringState::Complete) {
-        auto completed = peer->localDescription();
-        std::scoped_lock lock(mutex);
-        if (completed) localDescription = std::move(*completed);
-        gatheringComplete = true;
-        changed.notify_all();
-      }
-    });
-    peer->onLocalDescription([this](rtc::Description description) {
-      std::scoped_lock lock(mutex); localDescription = std::move(description); changed.notify_all();
-    });
-    peer->onDataChannel([this](std::shared_ptr<rtc::DataChannel> channel) { bindChannel(std::move(channel)); });
   }
 
-  static ConnectionState convert(rtc::PeerConnection::State input) {
-    switch (input) {
-      case rtc::PeerConnection::State::New: return ConnectionState::New;
-      case rtc::PeerConnection::State::Connecting: return ConnectionState::Connecting;
-      case rtc::PeerConnection::State::Connected: return ConnectionState::Connected;
-      case rtc::PeerConnection::State::Disconnected: return ConnectionState::Disconnected;
-      case rtc::PeerConnection::State::Failed: return ConnectionState::Failed;
-      case rtc::PeerConnection::State::Closed: return ConnectionState::Closed;
-    }
-    return ConnectionState::Failed;
-  }
-
-  void createChannels() {
-    for (const auto& [kind, label] : kChannels) {
-      rtc::DataChannelInit init;
-      if (kind == Channel::Position || kind == Channel::FlightControls) { init.reliability.unordered = true; init.reliability.maxRetransmits = 0; }
-      bindChannel(peer->createDataChannel(label, init));
-    }
-  }
-
-  void bindChannel(std::shared_ptr<rtc::DataChannel> channel) {
-    const auto kind = channelFromLabel(channel->label()); if (!kind) { channel->close(); return; }
-    channel->onMessage([this, kind = *kind](rtc::message_variant message) {
-      if (auto* binary = std::get_if<rtc::binary>(&message)) incoming.tryPush({kind, std::vector<std::byte>(binary->begin(), binary->end())});
-    });
-    channel->onError([this](std::string text) { std::scoped_lock lock(mutex); error = std::move(text); });
-    std::scoped_lock lock(mutex); channels[*kind] = std::move(channel);
-  }
-
-  bool waitForDescription(std::unique_lock<std::mutex>& lock, std::chrono::seconds timeout) {
-    return changed.wait_for(lock, timeout, [this] { return gatheringComplete && localDescription.has_value(); });
-  }
-
+  std::shared_ptr<Callbacks> callbacks = std::make_shared<Callbacks>();
   std::shared_ptr<rtc::PeerConnection> peer;
-  mutable std::mutex mutex;
-  std::condition_variable changed;
-  std::map<Channel, std::shared_ptr<rtc::DataChannel>> channels;
-  BoundedQueue<IncomingMessage> incoming;
-  std::optional<rtc::Description> localDescription;
   std::string sessionId;
-  std::string error;
-  ConnectionState state{ConnectionState::New};
-  bool gatheringComplete{false};
+  char role{};
 };
 
 PeerTransport::PeerTransport(std::vector<std::string> stunServers) : impl_(std::make_unique<Impl>(stunServers)) {}
 PeerTransport::~PeerTransport() { close(); }
 
-std::optional<std::string> PeerTransport::createInvitation(std::chrono::seconds timeout, std::string* error) {
+void PeerTransport::beginInvitation() {
   impl_->sessionId = randomId();
-  try { impl_->createChannels(); impl_->peer->setLocalDescription(rtc::Description::Type::Offer); }
-  catch (const std::exception& e) { if (error) *error = e.what(); return std::nullopt; }
-  std::unique_lock lock(impl_->mutex);
-  if (!impl_->waitForDescription(lock, timeout)) { if (error) *error = "ICE candidate gathering timed out"; return std::nullopt; }
-  return makeCode('O', impl_->sessionId, *impl_->localDescription);
+  impl_->role = 'O';
+  for (std::size_t i = 0; i < kLabels.size(); ++i) {
+    rtc::DataChannelInit init;
+    if (i <= static_cast<std::size_t>(Channel::FlightControls)) {
+      init.reliability.unordered = true;
+      init.reliability.maxRetransmits = 0;
+    }
+    bindChannel(impl_->callbacks, impl_->peer->createDataChannel(kLabels[i], init));
+  }
+  impl_->peer->setLocalDescription(rtc::Description::Type::Offer);
+}
+
+void PeerTransport::beginAnswer(std::string_view invitation) {
+  auto parsed = parseCode(invitation, 'O', rtc::Description::Type::Offer);
+  impl_->sessionId = std::move(parsed.id);
+  impl_->role = 'A';
+  impl_->peer->setRemoteDescription(std::move(parsed.description));
+  impl_->peer->setLocalDescription(rtc::Description::Type::Answer);
+}
+
+std::optional<std::string> PeerTransport::localCode(bool allowIncompleteGathering) const {
+  const bool complete = impl_->peer->gatheringState() == rtc::PeerConnection::GatheringState::Complete;
+  if (!complete && !allowIncompleteGathering) return std::nullopt;
+  auto description = impl_->peer->localDescription();
+  if (!description) return std::nullopt;
+  if (description->candidates().empty()) {
+    if (complete) throw std::runtime_error("ICE found no direct candidates");
+    return std::nullopt;
+  }
+  description->endCandidates();
+  auto code = "XPT1:" + base64Encode(std::string("XPT1\n") + impl_->role + "\n" +
+                                     impl_->sessionId + "\n" + description->generateSdp());
+  if (code.size() > kMaxSignalCode) throw std::runtime_error("Generated session code is oversized");
+  return code;
+}
+
+namespace {
+template <typename Begin>
+std::optional<std::string> gather(PeerTransport& peer, Begin begin, std::chrono::seconds timeout,
+                                  std::string* error) {
+  try {
+    begin();
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    do {
+      if (auto code = peer.localCode()) return code;
+      std::this_thread::sleep_for(10ms);
+    } while (std::chrono::steady_clock::now() < deadline);
+    if (auto code = peer.localCode(true)) return code;
+    if (error) *error = "ICE candidate gathering timed out";
+  } catch (const std::exception& exception) {
+    if (error) *error = exception.what();
+  }
+  return std::nullopt;
+}
+}
+
+std::optional<std::string> PeerTransport::createInvitation(std::chrono::seconds timeout, std::string* error) {
+  return gather(*this, [this] { beginInvitation(); }, timeout, error);
 }
 
 std::optional<std::string> PeerTransport::acceptInvitation(std::string_view invitation, std::chrono::seconds timeout, std::string* error) {
-  auto parsed = parseCode(invitation); if (!parsed || parsed->type != 'O') { if (error) *error = "invalid invitation code"; return std::nullopt; }
-  impl_->sessionId = parsed->session;
-  try { impl_->peer->setRemoteDescription(rtc::Description(parsed->sdp, "offer")); }
-  catch (const std::exception& e) { if (error) *error = e.what(); return std::nullopt; }
-  std::unique_lock lock(impl_->mutex);
-  if (!impl_->waitForDescription(lock, timeout)) { if (error) *error = "answer ICE gathering timed out"; return std::nullopt; }
-  return makeCode('A', impl_->sessionId, *impl_->localDescription);
+  return gather(*this, [this, invitation] { beginAnswer(invitation); }, timeout, error);
 }
 
 bool PeerTransport::acceptResponse(std::string_view response, std::string* error) {
-  auto parsed = parseCode(response); if (!parsed || parsed->type != 'A' || parsed->session != impl_->sessionId) { if (error) *error = "invalid or unrelated response code"; return false; }
-  try { impl_->peer->setRemoteDescription(rtc::Description(parsed->sdp, "answer")); return true; }
-  catch (const std::exception& e) { if (error) *error = e.what(); return false; }
+  try {
+    auto parsed = parseCode(response, 'A', rtc::Description::Type::Answer);
+    if (impl_->role != 'O' || parsed.id != impl_->sessionId)
+      throw std::invalid_argument("Response belongs to a different invitation");
+    impl_->peer->setRemoteDescription(std::move(parsed.description));
+    return true;
+  } catch (const std::exception& exception) {
+    if (error) *error = exception.what();
+    return false;
+  }
 }
 
 bool PeerTransport::waitConnected(std::chrono::seconds timeout) {
-  std::unique_lock lock(impl_->mutex);
-  return impl_->changed.wait_for(lock, timeout, [this] { return impl_->state == ConnectionState::Connected || impl_->state == ConnectionState::Failed || impl_->state == ConnectionState::Closed; }) && impl_->state == ConnectionState::Connected;
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  do {
+    const auto state = connectionState(impl_->peer->state());
+    if (state == ConnectionState::Connected) return true;
+    if (state == ConnectionState::Failed || state == ConnectionState::Closed) return false;
+    std::this_thread::sleep_for(10ms);
+  } while (std::chrono::steady_clock::now() < deadline);
+  return false;
 }
 
 bool PeerTransport::send(Channel channel, std::span<const std::byte> bytes) {
   std::shared_ptr<rtc::DataChannel> target;
-  { std::scoped_lock lock(impl_->mutex); auto it = impl_->channels.find(channel); if (it == impl_->channels.end()) return false; target = it->second; }
-  return target->isOpen() && target->send(reinterpret_cast<const rtc::byte*>(bytes.data()), bytes.size());
+  {
+    std::scoped_lock lock(impl_->callbacks->mutex);
+    target = impl_->callbacks->channels.at(static_cast<std::size_t>(channel));
+  }
+  if (!target || !target->isOpen() || bytes.size() > target->maxMessageSize() ||
+      target->bufferedAmount() > kMaxMessage) return false;
+  try { target->send(bytes.data(), bytes.size()); }
+  catch (const std::exception&) { return false; }
+  return true;
 }
-std::optional<IncomingMessage> PeerTransport::receive() { return impl_->incoming.tryPop(); }
+
+std::optional<IncomingMessage> PeerTransport::receive() { return impl_->callbacks->incoming.tryPop(); }
 
 NetworkStats PeerTransport::stats() const {
-  std::scoped_lock lock(impl_->mutex); NetworkStats out; out.state = impl_->state; out.error = impl_->error;
-  out.bytesSent = impl_->peer->bytesSent(); out.bytesReceived = impl_->peer->bytesReceived(); out.rtt = impl_->peer->rtt();
-  if (auto address = impl_->peer->localAddress()) out.localAddress = *address; if (auto address = impl_->peer->remoteAddress()) out.remoteAddress = *address;
-  return out;
+  const auto& peer = impl_->peer;
+  NetworkStats result;
+  result.state = connectionState(peer->state());
+  result.bytesSent = peer->bytesSent();
+  result.bytesReceived = peer->bytesReceived();
+  result.rtt = peer->rtt();
+  if (auto address = peer->localAddress()) result.localAddress = *address;
+  if (auto address = peer->remoteAddress()) result.remoteAddress = *address;
+  return result;
 }
-void PeerTransport::close() { if (impl_ && impl_->peer && impl_->state != ConnectionState::Closed) { impl_->peer->close(); impl_->incoming.close(); } }
+
+void PeerTransport::close() {
+  impl_->callbacks->incoming.close();
+  impl_->peer->resetCallbacks();
+  impl_->peer->close();
+}
+
+void PeerTransport::shutdownRuntime() { rtc::Cleanup().wait(); }
 }

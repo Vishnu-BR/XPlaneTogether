@@ -51,6 +51,7 @@ if(XPT_BUILD_NETWORK)
     add_library(xpt_network STATIC
       plugin/networking/src/Base64.cpp
       plugin/networking/src/PeerTransport.cpp
+      plugin/networking/src/SeparateSession.cpp
     )
     target_include_directories(xpt_network PUBLIC plugin)
     target_link_libraries(xpt_network PUBLIC xpt_core datachannel)
@@ -81,6 +82,7 @@ if(XPT_BUILD_PLUGIN)
 
   add_library(XPlaneTogether MODULE
     plugin/xplane/XPlanePlugin.cpp
+    plugin/xplane/LocalAircraft.cpp
     plugin/multiplayer/RemoteAircraft.cpp
     plugin/shared_cockpit/XPlaneDatarefs.cpp
     plugin/ui/NativeWindow.cpp
@@ -97,19 +99,29 @@ if(XPT_BUILD_PLUGIN)
     XPLM200=1 XPLM210=1 XPLM300=1 XPLM301=1 XPLM303=1
     XPLM400=1 XPLM411=1 XPLM420=1 XPLM430=1 XPLM440=1
   )
-  target_link_libraries(XPlaneTogether PRIVATE xpt_core)
   if(XPT_HAS_DATA_CHANNEL)
     target_link_libraries(XPlaneTogether PRIVATE xpt_network)
     target_compile_definitions(XPlaneTogether PRIVATE XPT_HAS_DATA_CHANNEL=1)
+  else()
+    target_link_libraries(XPlaneTogether PRIVATE xpt_core)
   endif()
   if(TARGET XPMP2)
     target_link_libraries(XPlaneTogether PRIVATE XPMP2)
     target_compile_definitions(XPlaneTogether PRIVATE XPT_HAS_XPMP2=1)
   endif()
   if(APPLE)
+    enable_language(OBJCXX)
+    set_target_properties(XPlaneTogether PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES)
+    target_sources(XPlaneTogether PRIVATE plugin/ui/ClipboardMac.mm)
+    set_source_files_properties(plugin/ui/ClipboardMac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    find_library(XPT_APPKIT AppKit REQUIRED)
+    target_link_libraries(XPlaneTogether PRIVATE "${XPT_APPKIT}")
     target_link_options(XPlaneTogether PRIVATE "-undefined" "dynamic_lookup")
   elseif(WIN32)
-    target_link_libraries(XPlaneTogether PRIVATE "${XPlaneSDK_DIR}/Libraries/Win/XPLM_64.lib")
+    target_sources(XPlaneTogether PRIVATE plugin/ui/ClipboardWin.cpp)
+    target_link_libraries(XPlaneTogether PRIVATE "${XPlaneSDK_DIR}/Libraries/Win/XPLM_64.lib" user32 ws2_32 iphlpapi)
+  else()
+    target_sources(XPlaneTogether PRIVATE plugin/ui/ClipboardStub.cpp)
   endif()
   set_target_properties(XPlaneTogether PROPERTIES
     PREFIX ""
@@ -126,6 +138,9 @@ if(XPT_BUILD_PLUGIN)
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       "${CMAKE_CURRENT_SOURCE_DIR}/resources/aircraft_profiles"
       "${CMAKE_BINARY_DIR}/package/XPlaneTogether/Resources/aircraft_profiles"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+      "${CMAKE_CURRENT_SOURCE_DIR}/resources/csl"
+      "${CMAKE_BINARY_DIR}/package/XPlaneTogether/Resources/CSL"
     VERBATIM
   )
 endif()

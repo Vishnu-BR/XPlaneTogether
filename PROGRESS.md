@@ -7,16 +7,16 @@ Updated: 2026-12-14 IST
 | M0 environment and project | BUILD VERIFIED | X-Plane 12.4.4-r2 located; 24 installed `.acf` files enumerated; CMake 4.3.4, Ninja 1.13.2, Apple Clang 21 |
 | M1 plugin foundation and menu | BUILD VERIFIED | ARM64 `.xpl` exports all entry points and loaded in X-Plane; enable/window interaction still pending |
 | M2 encrypted P2P tester | TESTED | Two local libdatachannel peers completed ICE/DTLS/SCTP and delivered a binary message |
-| M3 P2P plugin integration | IN PROGRESS | Transport links into plugin; interactive UI/session controller not yet connected |
-| M4 separate-aircraft rendering | IMPLEMENTED | XPMP2 subclass and animation setters compile; XPMP2 init/CSL/runtime test pending |
-| M5 smooth formation/animations | IMPLEMENTED | Interpolation and bounded extrapolation tested; simulator/CSL validation pending |
+| M3 P2P plugin integration | TESTED | X-Plane on macOS completed the clipboard handshake with an independent local process in both session roles |
+| M4 separate-aircraft rendering | TESTED | XPMP2 instantiated and removed the bundled CSL model in X-Plane in both session roles. Two-simulator and detailed CSL tests remain |
+| M5 smooth formation/animations | IN PROGRESS | Interpolation and bounded extrapolation tested. The live test streamed a moving aircraft. Full formation flight and detailed animations remain |
 | M6 shared-cockpit engine | IN PROGRESS | Protocol, host model, command allow-list foundation, and override guard exist; mappings/snapshots incomplete |
 | M7 control transfer/recovery | IMPLEMENTED | Acknowledged ownership epochs and host reclaim tested; simulator input handoff pending |
 | M8 default-aircraft profiles | IN PROGRESS | Runtime discovery and baseline mappings exist for installed defaults; aircraft-specific validation pending |
 | M9 ground mode switching | IMPLEMENTED | Recoverable transition state machine tested; X-Plane loading/application integration pending |
 | M10 airborne switching | NOT STARTED | Requires proven ground transitions and two-computer simulator tests |
-| M11 complete UI/diagnostics | IN PROGRESS | Native status window compiles; interactive controls and full metrics pending |
-| M12 reliability/tests | IN PROGRESS | 12 simulator-independent tests pass; reconnect/load/thread stress tests pending |
+| M11 complete UI/diagnostics | IN PROGRESS | Native Separate Aircraft window provides create, copy, join, apply, disconnect and status. Full metrics remain |
+| M12 reliability/tests | IN PROGRESS | 15 core tests pass. Live local host and join tests pass. Reconnect and network loss stress testing remain |
 | M13 Mac/Windows builds | IN PROGRESS | ARM64 Mac build verified; Windows GitHub Actions workflow written but not run |
 | M14 packaging | IN PROGRESS | macOS packaging script present; signing/notarization and Windows artifact pending |
 | M15 two-computer flight | NOT STARTED | Requires friend/Windows build and simulator testing |

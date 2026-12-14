@@ -1,6 +1,14 @@
 # Test results
 
-## 2026-12-14 macOS ARM64
+## 2026-12-14 Separate Aircraft on macOS ARM64
+
+- Release build passed and `xpt_tests` passed 15/15 cases. The plugin and tester are both ARM64. The plugin links macOS system libraries and frameworks, with OpenSSL statically linked.
+- `XPlaneTogether-NetworkTester session-self-test` rejected a bad clipboard response, then exchanged 119 aircraft updates in each direction and detected disconnect on both peers.
+- `python3 scripts/smoke_xplane_macos.py <X-Plane Log.txt> build/release/XPlaneTogether-NetworkTester` passed for both X-Plane roles on X-Plane 12.4.4-r2. The smoke test activates the same handlers as the session window through X-Plane's local command API and uses the macOS clipboard for the complete codes. A separate process received the sim's C172 state and returned a moving C172 stream. XPMP2 selected the bundled generic fallback, created its OBJ instance and removed it on local disconnect and after remote traffic stopped.
+- The in-simulator log reported `CSL model: XPT_Generic Generic (fallback)`, `Remote XPMP2 aircraft instanced for C172` and `Remote XPMP2 aircraft removed` for both runs.
+- PlanePals owned the simulator's single TCAS slot, so the smoke test verified the XPMP2 3-D instance independently of TCAS. TCAS display, mouse interaction with the panel, full aircraft compatibility, Windows, two live simulators and separate internet connections remain unverified.
+
+## 2026-12-14 Foundation checkpoint on macOS ARM64
 
 - X-Plane: 12.4.4-r2 build 124419, Apple Silicon/Metal, XPLM 4.40 reported in existing log.
 - Release configure: passed with Apple Clang 21, CMake 4.3.4, Ninja 1.13.2.
@@ -13,4 +21,4 @@
 - Export inspection: `XPluginStart`, `XPluginStop`, `XPluginEnable`, `XPluginDisable`, and `XPluginReceiveMessage` present.
 - Development install load test: X-Plane `Log.txt` records `XPlaneTogether: plugin start` followed by a successful `Loaded:` line and the expected signature. A Steam-mediated run remained active without a plugin loader error. Native window interaction was not verified.
 
-Not tested yet: native window interaction, XPMP2 CSL rendering, simulator override behavior, shared-cockpit synchronization, separate internet connections, Windows compilation/runtime, reconnect after real network loss, performance/FPS, any aircraft-specific compatibility.
+At this checkpoint, testing covered plugin load, simulator-independent code and local WebRTC transport.

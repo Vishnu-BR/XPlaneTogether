@@ -17,6 +17,7 @@ std::optional<Packet> decodePacket(std::span<const std::byte> bytes, DecodeError
 
 class SequenceTracker {
  public:
+  bool accept(std::uint32_t sequence) noexcept;
   bool accept(std::uint32_t sequence, std::uint64_t timestampNanos, std::uint64_t nowNanos,
               std::chrono::nanoseconds maxAge);
   void reset() noexcept;

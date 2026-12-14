@@ -12,10 +12,10 @@ The transport has five WebRTC data channels:
 | snapshots | reliable, ordered | complete authoritative state |
 | session | reliable, ordered | negotiation, ownership, transitions, ping |
 
-Manual invitation and response codes contain the complete SDP, ICE candidates, DTLS fingerprint, a protocol marker, and a 128-bit session identifier. There is no room-code service. STUN is used only to discover candidates. TURN is not configured, so CGNAT combinations can fail rather than silently relaying traffic.
+Manual invitation and response codes contain SDP, ICE candidates, a DTLS fingerprint, a protocol marker, and a 128-bit session identifier. Exchange the codes privately with the intended peer. STUN discovers public candidate addresses. At the gathering deadline, the code can use candidates already discovered. Some CGNAT combinations prevent a direct connection.
 
-Network callbacks feed bounded queues. XPLM/XPMP2 work is performed by the simulator flight loop on the main thread. Frequent state is interpolated 100 ms behind reception and extrapolated for at most 250 ms.
+Network callbacks feed bounded queues. A worker handles signaling, WebRTC and packet validation. The simulator flight loop samples the local aircraft, checks distance to the peer and updates XPMP2 on X-Plane's main thread. Frequent state is interpolated 100 ms behind reception and extrapolated for at most 250 ms. Aircraft with no fresh updates for three seconds are removed.
 
-Packets carry magic, protocol version, kind, sequence, ownership epoch, monotonic timestamp, bounded payload length, and CRC-32. The receiver rejects unknown kinds, version mismatches, oversized/truncated packets, checksum failures, duplicate/out-of-order sequences, and stale timestamps.
+Packets carry magic, protocol version, kind, sequence, ownership epoch, monotonic timestamp, bounded payload length, and CRC-32. Separate Aircraft rejects unknown kinds, version mismatches, oversized or truncated packets, checksum failures, and duplicate or out-of-order updates. It uses receiver arrival time for freshness because the two monotonic clocks have different origins.
 
 Mode changes use `Prepare → AwaitAcceptance → LoadAircraft → Synchronize → Verify → Commit`, with `Abort → Recover` on failure. The current mode changes only at commit.

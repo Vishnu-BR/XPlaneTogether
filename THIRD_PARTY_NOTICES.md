@@ -7,4 +7,4 @@ XPlaneTogether builds against:
 - libdatachannel 0.24.6, Paul-Louis Ageneau and contributors, Mozilla Public License 2.0. See `Licenses/libdatachannel-LICENSE`.
 - libdatachannel's pinned dependencies (libjuice, usrsctp, plog, and OpenSSL). Their licenses remain applicable; consult the corresponding upstream source trees in `dependencies/libdatachannel/deps` and the OpenSSL distribution.
 
-The package does not contain Laminar Research aircraft assets or third-party CSL aircraft models.
+The generic CSL aircraft under `Resources/CSL/XPT_Generic` is original XPlaneTogether geometry.

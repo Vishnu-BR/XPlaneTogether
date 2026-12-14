@@ -91,9 +91,13 @@ bool SequenceTracker::accept(std::uint32_t sequence, std::uint64_t timestampNano
                              std::uint64_t nowNanos, std::chrono::nanoseconds maxAge) {
   const auto age = nowNanos >= timestampNanos ? nowNanos - timestampNanos : 0;
   if (age > static_cast<std::uint64_t>(maxAge.count())) return false;
+  return accept(sequence);
+}
+
+bool SequenceTracker::accept(std::uint32_t sequence) noexcept {
   if (!initialized_) { initialized_ = true; newest_ = sequence; return true; }
-  const auto delta = static_cast<std::int32_t>(sequence - newest_);
-  if (delta <= 0) return false;
+  const auto delta = sequence - newest_;
+  if (delta == 0 || delta >= 0x80000000u) return false;
   newest_ = sequence;
   return true;
 }

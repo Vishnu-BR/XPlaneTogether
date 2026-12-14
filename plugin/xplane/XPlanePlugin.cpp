@@ -1,69 +1,395 @@
 #include "shared_cockpit/XPlaneDatarefs.hpp"
 #include "ui/NativeWindow.hpp"
 
-#include <XPLMDataAccess.h>
+#if XPT_HAS_DATA_CHANNEL
+#include "networking/SeparateSession.hpp"
+#include "ui/Clipboard.hpp"
+#include "xplane/LocalAircraft.hpp"
+#endif
+#if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2
+#include "multiplayer/RemoteAircraft.hpp"
+#include <XPMPMultiplayer.h>
+#endif
+
 #include <XPLMMenus.h>
 #include <XPLMPlugin.h>
 #include <XPLMProcessing.h>
 #include <XPLMUtilities.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <memory>
-#include <string>
-#include <vector>
+#include <numbers>
 
 namespace {
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+using xpt::ui::Action;
+
 struct PluginState {
   XPLMMenuID menu{};
   int menuItem{-1};
   XPLMFlightLoopID flightLoop{};
   std::unique_ptr<xpt::ui::NativeWindow> window;
   xpt::shared_cockpit::OverrideGuard overrides;
-  XPLMDataRef latitude{}; XPLMDataRef longitude{}; XPLMDataRef elevation{}; XPLMDataRef acfPath{};
+#if XPT_HAS_DATA_CHANNEL
+  std::unique_ptr<xpt::network::SeparateSession> session;
+  std::unique_ptr<xpt::xplane::LocalAircraft> reader;
+  xpt::network::SessionView view;
+  xpt::sync::AircraftInterpolator interpolator;
+  std::optional<xpt::protocol::AircraftState> localAircraft;
+  Clock::time_point nextSample{}, nextView{};
+  std::string feedback;
+  std::array<XPLMCommandRef, 6> commands{};
+#endif
+#if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2
+  std::unique_ptr<xpt::multiplayer::RemoteAircraft> aircraft;
+  std::string modelType, modelLivery, modelStatus;
+  bool xpmpInitialized{}, modelsLoaded{}, instanceLogged{};
+  Clock::time_point nextModelAttempt{};
+#endif
 };
 PluginState state;
+std::array menuActions{Action::Create, Action::Copy, Action::Join, Action::Apply, Action::Disconnect};
 
-void menuHandler(void*, void*) { if (state.window) state.window->visible() ? state.window->hide() : state.window->show(); }
+void log(const std::string& message) {
+  XPLMDebugString(("XPlaneTogether: " + message + "\n").c_str());
+}
+
+#if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2
+int xpmpPreferences(const char*, const char* key, int defaultValue) {
+  const std::string_view item(key);
+  if (item == XPMP_CFG_ITM_SUPPORT_REMOTE) return -1;
+  if (item == XPMP_CFG_ITM_REPLTEXTURE || item == XPMP_CFG_ITM_REPLDATAREFS) return 0;
+  return defaultValue;
+}
+
+void initModels() {
+  char path[2048]{};
+  XPLMGetPluginInfo(XPLMGetMyID(), nullptr, path, nullptr, nullptr);
+  const auto resources = std::filesystem::path(path).parent_path().parent_path() / "Resources";
+  const char* error = XPMPMultiplayerInit("XPlaneTogether", resources.string().c_str(),
+                                         xpmpPreferences, "ZZZZ", "XPT");
+  if (*error) {
+    state.modelStatus = "XPMP2 initialization failed";
+    log(error);
+    XPMPMultiplayerCleanup();
+    return;
+  }
+  state.xpmpInitialized = true;
+  error = XPMPLoadCSLPackage((resources / "CSL").string().c_str());
+  if (*error) log(error);
+  state.modelsLoaded = XPMPGetNumberOfInstalledModels() > 0;
+  state.modelStatus = state.modelsLoaded ? "" : "No CSL models found in Resources/CSL";
+  log("XPMP2 models loaded: " + std::to_string(XPMPGetNumberOfInstalledModels()));
+}
+
+void removeTraffic() {
+  if (state.aircraft) {
+    state.aircraft.reset();
+    if (XPMPHasControlOfAIAircraft()) XPMPMultiplayerDisable();
+    log("Remote XPMP2 aircraft removed");
+  }
+  state.modelType.clear();
+  state.modelLivery.clear();
+  state.instanceLogged = false;
+  if (state.modelsLoaded) state.modelStatus.clear();
+}
+
+double distanceMeters(const xpt::protocol::AircraftState& a, const xpt::protocol::AircraftState& b) {
+  constexpr double radians = std::numbers::pi / 180.0;
+  const double lat = std::sin((b.latitudeDeg - a.latitudeDeg) * radians / 2);
+  const double lon = std::sin(std::remainder(b.longitudeDeg - a.longitudeDeg, 360.0) * radians / 2);
+  const double h = lat * lat + lon * lon * std::cos(a.latitudeDeg * radians) * std::cos(b.latitudeDeg * radians);
+  return 12'742'000.0 * std::asin(std::sqrt(std::clamp(h, 0.0, 1.0)));
+}
+
+void updateTraffic(const xpt::protocol::AircraftState& remote, Clock::time_point now) {
+  if (!state.modelsLoaded) return;
+  if (!state.localAircraft || distanceMeters(*state.localAircraft, remote) > 100'000.0) {
+    removeTraffic();
+    state.modelStatus = "Peer is outside the 100 km rendering range";
+    return;
+  }
+  if (state.aircraft && (remote.icaoType != state.modelType || remote.livery != state.modelLivery))
+    removeTraffic();
+  if (!state.aircraft && now >= state.nextModelAttempt) {
+    state.nextModelAttempt = now + 2s;
+    try {
+      state.aircraft = std::make_unique<xpt::multiplayer::RemoteAircraft>(remote);
+      state.modelType = remote.icaoType;
+      state.modelLivery = remote.livery;
+      const auto model = state.aircraft->GetModelInfo();
+      const bool fallback = model.icaoType != remote.icaoType || model.icaoType == "ZZZZ";
+      state.modelStatus = "CSL model: " + model.modelName + (fallback ? " (fallback)" : "");
+      log(state.modelStatus);
+      if (const char* error = XPMPMultiplayerEnable(); *error) log(error);
+    } catch (const std::exception& error) {
+      state.modelStatus = "Could not create remote CSL aircraft";
+      log(error.what());
+    }
+  }
+  if (!state.aircraft) return;
+  state.aircraft->setState(remote);
+  if (state.aircraft->IsInstanciated() && !state.instanceLogged) {
+    state.instanceLogged = true;
+    log("Remote XPMP2 aircraft instanced for " + remote.icaoType);
+  }
+}
+#endif
+
+void updateWindow();
+
+void onAction(Action action) {
+#if XPT_HAS_DATA_CHANNEL
+  using xpt::network::SessionAction;
+  using xpt::network::SessionPhase;
+  if (!state.session) return;
+  const auto view = state.session->view();
+  const auto phase = view.phase;
+  state.feedback.clear();
+  if (action == Action::Copy) {
+    state.feedback = !view.code.empty() && xpt::ui::copyText(view.code)
+                         ? "Code copied. Send it privately to your peer."
+                         : "No code is available to copy.";
+  } else if (action == Action::Disconnect) {
+    if (state.session->submit(SessionAction::Disconnect)) {
+#if XPT_HAS_XPMP2
+      removeTraffic();
+#endif
+      state.interpolator = xpt::sync::AircraftInterpolator{};
+      state.feedback = "Disconnecting...";
+    }
+  } else {
+    const bool idle = phase == SessionPhase::Idle || phase == SessionPhase::Failed;
+    if (action == Action::Create && idle) {
+      if (state.session->submit(SessionAction::Create)) state.feedback = "Starting session...";
+    } else if ((action == Action::Join && idle) ||
+               (action == Action::Apply && phase == SessionPhase::AwaitingResponse)) {
+      const auto input = xpt::ui::pasteText(xpt::network::kMaxSignalCode);
+      if (!input || !state.session->submit(action == Action::Join ? SessionAction::Join
+                                                                 : SessionAction::ApplyResponse, *input)) {
+        state.feedback = "Copy the full peer code into the clipboard first.";
+      }
+    }
+  }
+#else
+  (void)action;
+#endif
+  updateWindow();
+}
+
+void updateWindow() {
+  if (!state.window) return;
+#if XPT_HAS_DATA_CHANNEL
+  using Phase = xpt::network::SessionPhase;
+  const auto phase = state.view.phase;
+  const bool idle = phase == Phase::Idle || phase == Phase::Failed;
+  std::string status;
+  switch (phase) {
+    case Phase::Idle: status = "Create a session or copy a friend's invitation and join."; break;
+    case Phase::GatheringInvite: status = "Gathering direct candidates for the invitation..."; break;
+    case Phase::GatheringResponse: status = "Gathering direct candidates for the response..."; break;
+    case Phase::AwaitingResponse: status = "Send your invitation. Copy your friend's response and apply it."; break;
+    case Phase::Connecting: status = "Connecting. If you joined, copy and send your response."; break;
+    case Phase::Connected: status = "Connected over encrypted WebRTC"; break;
+    case Phase::Failed: status = "Session ended. Create or join to try again."; break;
+  }
+  std::vector<std::string> lines{std::move(status)};
+  if (!state.view.error.empty()) lines.push_back(state.view.error.substr(0, 100));
+  if (!state.feedback.empty()) lines.push_back(state.feedback);
+  if (state.localAircraft) lines.push_back("Local aircraft: " + state.localAircraft->icaoType);
+  if (phase == Phase::Connected) {
+    lines.push_back(state.interpolator.stale(Clock::now()) ? "Waiting for peer aircraft updates"
+                                                           : "Receiving peer aircraft updates");
+    if (state.view.stats.rtt) lines.push_back("RTT: " + std::to_string(state.view.stats.rtt->count()) + " ms");
+  }
+#if XPT_HAS_XPMP2
+  if (!state.modelStatus.empty()) lines.push_back(state.modelStatus);
+  if (state.aircraft && state.instanceLogged) lines.emplace_back("Remote aircraft model is instantiated");
+#else
+  lines.emplace_back("XPMP2 rendering unavailable in this build");
+#endif
+  const bool response = phase == Phase::Connecting || phase == Phase::Connected;
+  state.window->update(std::move(lines), {idle, !state.view.code.empty() && phase != Phase::Connected,
+                                        idle, phase == Phase::AwaitingResponse, !idle},
+                       response ? "Copy response" : "Copy invitation");
+#else
+  state.window->update({"Networking unavailable in this build"}, {}, "Copy invitation");
+#endif
+}
+
+void menuHandler(void*, void* item) {
+  if (!state.window) return;
+  if (item) { onAction(*static_cast<Action*>(item)); return; }
+  if (state.window->visible()) state.window->hide();
+  else { updateWindow(); state.window->show(); }
+}
+
+#if XPT_HAS_DATA_CHANNEL
+int commandHandler(XPLMCommandRef, XPLMCommandPhase phase, void* action) {
+  if (phase == xplm_CommandBegin) menuHandler(nullptr, action);
+  return 1;
+}
+
+void registerCommands() {
+  constexpr std::array names{"xplanetogether/open", "xplanetogether/create", "xplanetogether/copy",
+                            "xplanetogether/join", "xplanetogether/apply_response", "xplanetogether/disconnect"};
+  constexpr std::array descriptions{"Open XPlaneTogether", "Create XPlaneTogether session",
+      "Copy XPlaneTogether code", "Join XPlaneTogether from clipboard",
+      "Apply XPlaneTogether response from clipboard", "Disconnect XPlaneTogether session"};
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    state.commands[i] = XPLMCreateCommand(names[i], descriptions[i]);
+    XPLMRegisterCommandHandler(state.commands[i], commandHandler, 1, i == 0 ? nullptr : &menuActions[i - 1]);
+  }
+}
+
+void unregisterCommands() {
+  for (std::size_t i = 0; i < state.commands.size(); ++i) {
+    if (!state.commands[i]) continue;
+    XPLMUnregisterCommandHandler(state.commands[i], commandHandler, 1, i == 0 ? nullptr : &menuActions[i - 1]);
+    state.commands[i] = nullptr;
+  }
+}
+#endif
 
 float flightLoop(float, float, int, void*) {
-  if (!state.window) return -1.0F;
-  char aircraftPath[1024]{}; if (state.acfPath) XPLMGetDatab(state.acfPath, aircraftPath, 0, static_cast<int>(sizeof(aircraftPath) - 1));
-  std::vector<std::string> lines{
-    "Connection", "  Status: Disconnected", "  Transport: Direct WebRTC (no relay configured)", "Flying mode", "  Separate Aircraft", "Shared cockpit", "  Simulation host: This computer", "  Control overrides: Restored / inactive", "Network diagnostics", "  Ping: unavailable (not connected)", "Current aircraft", std::string("  ") + aircraftPath
-  };
-  if (state.latitude && state.longitude && state.elevation) {
-    char position[160]{}; std::snprintf(position, sizeof(position), "  Position: %.5f, %.5f  %.0f m MSL", XPLMGetDatad(state.latitude), XPLMGetDatad(state.longitude), XPLMGetDatad(state.elevation)); lines.emplace_back(position);
+#if XPT_HAS_DATA_CHANNEL
+  if (!state.session) return -1.0F;
+  const auto now = Clock::now();
+  const bool refresh = now >= state.nextView;
+  if (refresh) {
+    auto view = state.session->view();
+    if (view.generation != state.view.generation ||
+        (view.phase != xpt::network::SessionPhase::Connected && state.view.phase != view.phase)) {
+      state.interpolator = xpt::sync::AircraftInterpolator{};
+#if XPT_HAS_XPMP2
+      removeTraffic();
+      state.nextModelAttempt = {};
+#endif
+    }
+    if (view.phase != state.view.phase) {
+      if (view.phase == xpt::network::SessionPhase::Connected) log("Separate Aircraft connected");
+      if (view.phase == xpt::network::SessionPhase::Failed) log("Separate Aircraft session failed: " + view.error);
+      state.feedback.clear();
+    }
+    state.view = std::move(view);
+    state.nextView = now + 100ms;
   }
-  state.window->setLines(std::move(lines)); return -1.0F;
+  if (now >= state.nextSample) {
+    state.nextSample = std::max(state.nextSample, now - 33ms) + 33ms;
+    state.localAircraft = state.reader->read(now);
+    if (state.localAircraft && state.view.phase == xpt::network::SessionPhase::Connected)
+      state.session->publishAircraft(*state.localAircraft);
+  }
+  if (state.view.phase == xpt::network::SessionPhase::Connected) {
+    for (int i = 0; i < 32; ++i) {
+      auto sample = state.session->receiveAircraft();
+      if (!sample) break;
+      state.interpolator.push(std::move(*sample));
+    }
+#if XPT_HAS_XPMP2
+    if (state.interpolator.stale(now)) removeTraffic();
+    else if (auto aircraft = state.interpolator.sample(now)) updateTraffic(*aircraft, now);
+#endif
+  }
+  if (refresh && state.window->visible()) updateWindow();
+#endif
+  return -1.0F;
+}
+
+void disablePlugin() {
+  if (state.flightLoop) XPLMDestroyFlightLoop(state.flightLoop);
+  state.flightLoop = nullptr;
+#if XPT_HAS_DATA_CHANNEL
+  state.session.reset();
+  state.reader.reset();
+  state.localAircraft.reset();
+  state.view = {};
+  state.interpolator = xpt::sync::AircraftInterpolator{};
+#endif
+#if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2
+  removeTraffic();
+  if (state.xpmpInitialized) XPMPMultiplayerCleanup();
+  state.xpmpInitialized = false;
+  state.modelsLoaded = false;
+#endif
+  state.overrides.restore();
+  state.window.reset();
 }
 }
 
 PLUGIN_API int XPluginStart(char* outName, char* outSignature, char* outDescription) {
-  std::snprintf(outName, 256, "%s", "XPlaneTogether"); std::snprintf(outSignature, 256, "%s", "app.xplanetogether.plugin"); std::snprintf(outDescription, 256, "%s", "Direct peer-to-peer multiplayer and shared cockpit for X-Plane 12");
-  XPLMDebugString("XPlaneTogether: plugin start\n");
-  const auto plugins = XPLMFindPluginsMenu(); state.menuItem = XPLMAppendMenuItem(plugins, "XPlaneTogether", nullptr, 0); state.menu = XPLMCreateMenu("XPlaneTogether", plugins, state.menuItem, menuHandler, nullptr); XPLMAppendMenuItem(state.menu, "Open XPlaneTogether", nullptr, 0);
+  std::snprintf(outName, 256, "%s", "XPlaneTogether");
+  std::snprintf(outSignature, 256, "%s", "app.xplanetogether.plugin");
+  std::snprintf(outDescription, 256, "%s", "Direct peer-to-peer multiplayer for X-Plane 12");
+  XPLMEnableFeature("XPLM_USE_NATIVE_PATHS", 1);
+  const auto plugins = XPLMFindPluginsMenu();
+  state.menuItem = XPLMAppendMenuItem(plugins, "XPlaneTogether", nullptr, 0);
+  if (state.menuItem < 0) return 0;
+  state.menu = XPLMCreateMenu("XPlaneTogether", plugins, state.menuItem, menuHandler, nullptr);
+  if (!state.menu) { XPLMRemoveMenuItem(plugins, state.menuItem); return 0; }
+  XPLMAppendMenuItem(state.menu, "Open XPlaneTogether", nullptr, 0);
+#if XPT_HAS_DATA_CHANNEL
+  XPLMAppendMenuSeparator(state.menu);
+  constexpr std::array labels{"Create session", "Copy session code", "Join from clipboard",
+                              "Apply clipboard response", "Disconnect"};
+  for (std::size_t i = 0; i < labels.size(); ++i)
+    XPLMAppendMenuItem(state.menu, labels[i], &menuActions[i], 0);
+  registerCommands();
+#endif
+  log("plugin start");
   return 1;
 }
 
 PLUGIN_API void XPluginStop(void) {
-  state.overrides.restore(); state.window.reset();
-  if (state.menu) XPLMDestroyMenu(state.menu); state.menu = nullptr; XPLMDebugString("XPlaneTogether: plugin stop; simulator overrides restored\n");
+  disablePlugin();
+#if XPT_HAS_DATA_CHANNEL
+  unregisterCommands();
+  xpt::network::PeerTransport::shutdownRuntime();
+#endif
+  if (state.menu) XPLMDestroyMenu(state.menu);
+  state.menu = nullptr;
+  if (state.menuItem >= 0) XPLMRemoveMenuItem(XPLMFindPluginsMenu(), state.menuItem);
+  state.menuItem = -1;
 }
 
 PLUGIN_API int XPluginEnable(void) {
-  state.latitude = XPLMFindDataRef("sim/flightmodel/position/latitude"); state.longitude = XPLMFindDataRef("sim/flightmodel/position/longitude"); state.elevation = XPLMFindDataRef("sim/flightmodel/position/elevation"); state.acfPath = XPLMFindDataRef("sim/aircraft/view/acf_relative_path");
-  state.window = std::make_unique<xpt::ui::NativeWindow>();
-  if (!state.window->valid()) { XPLMDebugString("XPlaneTogether: failed to create native window\n"); state.window.reset(); return 0; }
-  XPLMCreateFlightLoop_t params{}; params.structSize = sizeof(params); params.phase = xplm_FlightLoop_Phase_AfterFlightModel; params.callbackFunc = flightLoop; state.flightLoop = XPLMCreateFlightLoop(&params); XPLMScheduleFlightLoop(state.flightLoop, -1.0F, 1);
-  XPLMDebugString("XPlaneTogether: plugin enabled; native window ready\n"); return 1;
+  try {
+    state.window = std::make_unique<xpt::ui::NativeWindow>(onAction);
+    if (!state.window->valid()) throw std::runtime_error("Could not create native window");
+#if XPT_HAS_DATA_CHANNEL
+    state.session = std::make_unique<xpt::network::SeparateSession>();
+    state.reader = std::make_unique<xpt::xplane::LocalAircraft>();
+#endif
+#if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2
+    initModels();
+#endif
+    XPLMCreateFlightLoop_t params{};
+    params.structSize = sizeof(params);
+    params.phase = xplm_FlightLoop_Phase_AfterFlightModel;
+    params.callbackFunc = flightLoop;
+    state.flightLoop = XPLMCreateFlightLoop(&params);
+    if (!state.flightLoop) throw std::runtime_error("Could not create flight loop");
+    XPLMScheduleFlightLoop(state.flightLoop, -1.0F, 1);
+    updateWindow();
+    log("plugin enabled; native window ready");
+    return 1;
+  } catch (const std::exception& error) {
+    log(error.what());
+    disablePlugin();
+    return 0;
+  }
 }
 
-PLUGIN_API void XPluginDisable(void) {
-  if (state.flightLoop) { XPLMDestroyFlightLoop(state.flightLoop); state.flightLoop = nullptr; }
-  state.overrides.restore(); state.window.reset();
-  XPLMDebugString("XPlaneTogether: plugin disabled; simulator overrides restored\n");
-}
+PLUGIN_API void XPluginDisable(void) { disablePlugin(); }
 
-PLUGIN_API void XPluginReceiveMessage(XPLMPluginID, int message, void*) {
-  if (message == XPLM_MSG_PLANE_CRASHED || message == XPLM_MSG_AIRPLANE_COUNT_CHANGED) state.overrides.restore();
+PLUGIN_API void XPluginReceiveMessage(XPLMPluginID, int message, void* parameter) {
+  if (message == XPLM_MSG_PLANE_CRASHED || message == XPLM_MSG_AIRPLANE_COUNT_CHANGED ||
+      (message == XPLM_MSG_PLANE_LOADED && parameter == nullptr)) state.overrides.restore();
+#if XPT_HAS_DATA_CHANNEL
+  if (message == XPLM_MSG_PLANE_LOADED && parameter == nullptr && state.reader) state.reader->reload();
+#endif
 }

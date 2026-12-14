@@ -2,28 +2,98 @@
 
 #include <XPLMGraphics.h>
 
-#include <algorithm>
-
 namespace xpt::ui {
-NativeWindow::NativeWindow() {
-  XPLMCreateWindow_t params{}; params.structSize = sizeof(params); params.left = 100; params.top = 760; params.right = 610; params.bottom = 300;
-  params.visible = 0; params.drawWindowFunc = &NativeWindow::draw; params.handleMouseClickFunc = &NativeWindow::mouse; params.refcon = this;
-  params.decorateAsFloatingWindow = xplm_WindowDecorationRoundRectangle; params.layer = xplm_WindowLayerFloatingWindows;
+namespace {
+struct Button { int x; int y; int width; const char* label; };
+constexpr std::array<Button, 5> buttons{{
+    {20, 63, 160, "Create session"},
+    {190, 63, 160, "Copy invitation"},
+    {20, 104, 160, "Join from clipboard"},
+    {190, 104, 160, "Apply clipboard response"},
+    {360, 104, 130, "Disconnect"},
+}};
+constexpr int kButtonHeight = 29;
+}
+
+NativeWindow::NativeWindow(std::function<void(Action)> onAction) : onAction_(std::move(onAction)) {
+  int left{}, top{}, right{}, bottom{};
+  XPLMGetScreenBoundsGlobal(&left, &top, &right, &bottom);
+  XPLMCreateWindow_t params{};
+  params.structSize = sizeof(params);
+  params.left = left + (right - left - 530) / 2;
+  params.top = bottom + (top - bottom + 365) / 2;
+  params.right = params.left + 530;
+  params.bottom = params.top - 365;
+  params.drawWindowFunc = &NativeWindow::draw;
+  params.handleMouseClickFunc = &NativeWindow::mouse;
+  params.refcon = this;
+  params.decorateAsFloatingWindow = xplm_WindowDecorationRoundRectangle;
+  params.layer = xplm_WindowLayerFloatingWindows;
   params.contentType = xplm_WindowContentTypeOpenGL;
   window_ = XPLMCreateWindowEx(&params);
-  if (window_) { XPLMSetWindowPositioningMode(window_, xplm_WindowPositionFree, -1); XPLMSetWindowTitle(window_, "XPlaneTogether"); }
+  if (window_) {
+    XPLMSetWindowPositioningMode(window_, xplm_WindowPositionFree, -1);
+    XPLMSetWindowTitle(window_, "XPlaneTogether");
+    XPLMSetWindowResizingLimits(window_, 530, 365, 530, 365);
+  }
 }
+
 NativeWindow::~NativeWindow() { if (window_) XPLMDestroyWindow(window_); }
-void NativeWindow::show() { if (window_) XPLMSetWindowIsVisible(window_, 1); }
+void NativeWindow::show() {
+  if (!window_) return;
+  XPLMSetWindowIsVisible(window_, 1);
+  XPLMBringWindowToFront(window_);
+}
 void NativeWindow::hide() { if (window_) XPLMSetWindowIsVisible(window_, 0); }
 bool NativeWindow::visible() const { return window_ && XPLMGetWindowIsVisible(window_) != 0; }
-void NativeWindow::setLines(std::vector<std::string> lines) { lines_ = std::move(lines); }
-void NativeWindow::draw(XPLMWindowID window, void* refcon) {
-  auto& self = *static_cast<NativeWindow*>(refcon); int left{}, top{}, right{}, bottom{}; XPLMGetWindowGeometry(window, &left, &top, &right, &bottom);
-  XPLMDrawTranslucentDarkBox(left, top, right, bottom); float heading[3]{0.35F, 0.85F, 1.0F}; float body[3]{0.9F, 0.9F, 0.92F};
-  XPLMDrawString(heading, left + 18, top - 32, const_cast<char*>("XPlaneTogether v0.1.0"), nullptr, xplmFont_Proportional);
-  int y = top - 58;
-  for (const auto& line : self.lines_) { XPLMDrawString(body, left + 18, y, const_cast<char*>(line.c_str()), nullptr, xplmFont_Proportional); y -= 20; if (y < bottom + 20) break; }
+
+void NativeWindow::update(std::vector<std::string> lines, std::array<bool, 5> enabled, std::string copyLabel) {
+  lines_ = std::move(lines);
+  enabled_ = enabled;
+  copyLabel_ = std::move(copyLabel);
 }
-int NativeWindow::mouse(XPLMWindowID, int, int, XPLMMouseStatus, void*) { return 1; }
+
+void NativeWindow::draw(XPLMWindowID window, void* refcon) {
+  const auto& self = *static_cast<NativeWindow*>(refcon);
+  int left{}, top{}, right{}, bottom{};
+  XPLMGetWindowGeometry(window, &left, &top, &right, &bottom);
+  XPLMDrawTranslucentDarkBox(left, top, right, bottom);
+  float heading[]{0.35F, 0.85F, 1.0F};
+  float body[]{0.94F, 0.94F, 0.97F};
+  float inactive[]{0.53F, 0.57F, 0.62F};
+  XPLMDrawString(heading, left + 20, top - 44, "Separate Aircraft", nullptr, xplmFont_Proportional);
+  for (std::size_t i = 0; i < buttons.size(); ++i) {
+    const auto& button = buttons[i];
+    const int x = left + button.x;
+    const int y = top - button.y;
+    XPLMDrawTranslucentDarkBox(x, y, x + button.width, y - kButtonHeight);
+    XPLMDrawString(self.enabled_[i] ? heading : inactive, x + 8, y - 19,
+                   i == 1 ? self.copyLabel_.c_str() : button.label, nullptr, xplmFont_Proportional);
+  }
+  int y = top - 160;
+  int width = right - left - 40;
+  for (const auto& line : self.lines_) {
+    XPLMDrawString(body, left + 20, y, line.c_str(), &width, xplmFont_Proportional);
+    y -= 23;
+    if (y < bottom + 20) break;
+  }
+}
+
+int NativeWindow::mouse(XPLMWindowID window, int x, int y, XPLMMouseStatus status, void* refcon) {
+  auto& self = *static_cast<NativeWindow*>(refcon);
+  if (status != xplm_MouseDown) return 1;
+  int left{}, top{}, right{}, bottom{};
+  XPLMGetWindowGeometry(window, &left, &top, &right, &bottom);
+  x -= left;
+  y = top - y;
+  for (std::size_t i = 0; i < buttons.size(); ++i) {
+    const auto& button = buttons[i];
+    if (self.enabled_[i] && x >= button.x && x < button.x + button.width &&
+        y >= button.y && y < button.y + kButtonHeight) {
+      self.onAction_(static_cast<Action>(i));
+      break;
+    }
+  }
+  return 1;
+}
 }

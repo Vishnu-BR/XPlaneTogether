@@ -6,7 +6,7 @@
 2. Extract `XPlaneTogether-macOS.zip`.
 3. Copy the resulting `XPlaneTogether` folder into `X-Plane 12/Resources/plugins/`.
 4. Start X-Plane and inspect `Log.txt` for `XPlaneTogether: plugin start`.
-5. Open Plugins → XPlaneTogether → Open XPlaneTogether.
+5. Start a flight and open Plugins → XPlaneTogether → Open XPlaneTogether. Follow the invite and response exchange in [README.md](README.md).
 
 To uninstall, quit X-Plane and move `Resources/plugins/XPlaneTogether` to the Trash. Do not disable Gatekeeper globally. A future signed/notarized release will document any per-file approval that is actually required.
 

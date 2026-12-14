@@ -1,6 +1,6 @@
 #include "protocol/StateCodec.hpp"
 
-#include <bit>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -56,6 +56,19 @@ class Reader {
 };
 
 bool finite(float value) { return std::isfinite(value); }
+bool ratio(float value) { return value >= 0.0F && value <= 1.0F; }
+
+bool validAircraftText(const AircraftState& state) {
+  if (state.icaoType.size() > 4 || state.livery.size() > 64) return false;
+  for (char c : state.icaoType) {
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
+  }
+  for (char raw : state.livery) {
+    const auto c = static_cast<unsigned char>(raw);
+    if (c < 32 || c == 127 || c == '/' || c == '\\') return false;
+  }
+  return true;
+}
 
 }
 
@@ -82,7 +95,16 @@ std::optional<AircraftState> decodeAircraftState(std::span<const std::byte> byte
       !r.value(onGround) || !r.text(s.icaoType) || !r.text(s.livery) || !r.complete()) return std::nullopt;
   if (!std::isfinite(s.latitudeDeg) || !std::isfinite(s.longitudeDeg) || !std::isfinite(s.altitudeMslM) ||
       s.latitudeDeg < -90.0 || s.latitudeDeg > 90.0 || s.longitudeDeg < -180.0 || s.longitudeDeg > 180.0 ||
-      !finite(s.pitchDeg) || !finite(s.rollDeg) || !finite(s.headingDeg) || onGround > 1) return std::nullopt;
+      s.altitudeMslM < -2'000.0 || s.altitudeMslM > 100'000.0 ||
+      !finite(s.pitchDeg) || std::abs(s.pitchDeg) > 360 ||
+      !finite(s.rollDeg) || std::abs(s.rollDeg) > 360 ||
+      !finite(s.headingDeg) || std::abs(s.headingDeg) > 360 || onGround > 1 ||
+      !std::all_of(s.linearVelocityMps.begin(), s.linearVelocityMps.end(),
+                   [](float speed) { return std::abs(speed) <= 5'000; }) ||
+      !std::all_of(s.angularVelocityRadps.begin(), s.angularVelocityRadps.end(),
+                   [](float rate) { return std::abs(rate) <= 100; }) ||
+      !ratio(s.gearRatio) || !ratio(s.flapRatio) || !ratio(s.spoilerRatio) ||
+      !ratio(s.throttleRatio) || !validAircraftText(s)) return std::nullopt;
   s.onGround = onGround != 0;
   return s;
 }

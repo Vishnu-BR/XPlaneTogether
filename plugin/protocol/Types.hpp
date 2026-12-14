@@ -39,7 +39,7 @@ struct AircraftState {
   float pitchDeg{0.0F};
   float rollDeg{0.0F};
   float headingDeg{0.0F};
-  std::array<float, 3> linearVelocityMps{};
+  std::array<float, 3> linearVelocityMps{};  // East, up, north.
   std::array<float, 3> angularVelocityRadps{};
   float gearRatio{0.0F};
   float flapRatio{0.0F};

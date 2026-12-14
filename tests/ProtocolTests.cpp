@@ -3,6 +3,7 @@
 #include "protocol/StateCodec.hpp"
 
 #include <chrono>
+#include <limits>
 
 using namespace xpt::protocol;
 
@@ -29,4 +30,23 @@ TEST_CASE("aircraft state round trip and validation") {
 TEST_CASE("sequence tracker rejects duplicate out of order and stale") {
   SequenceTracker tracker; using namespace std::chrono_literals;
   REQUIRE(tracker.accept(10, 1000, 1100, 1s)); REQUIRE(!tracker.accept(10, 1000, 1100, 1s)); REQUIRE(!tracker.accept(9, 1000, 1100, 1s)); REQUIRE(tracker.accept(11, 1000, 1100, 1s)); REQUIRE(!tracker.accept(12, 0, 2'000'000'000, 1s));
+}
+
+TEST_CASE("aircraft state rejects values unsafe for the renderer") {
+  AircraftState aircraft;
+  aircraft.linearVelocityMps[0] = std::numeric_limits<float>::quiet_NaN();
+  REQUIRE(!decodeAircraftState(encodeAircraftState(aircraft)));
+  aircraft.linearVelocityMps[0] = 0;
+  aircraft.gearRatio = 2.0F;
+  REQUIRE(!decodeAircraftState(encodeAircraftState(aircraft)));
+  aircraft.gearRatio = 1.0F;
+  aircraft.livery = "../livery";
+  REQUIRE(!decodeAircraftState(encodeAircraftState(aircraft)));
+}
+
+TEST_CASE("position sequence accepts wraparound without comparing peer clocks") {
+  SequenceTracker tracker;
+  REQUIRE(tracker.accept(0xFFFFFFFFu));
+  REQUIRE(tracker.accept(0));
+  REQUIRE(!tracker.accept(0xFFFFFFFFu));
 }

@@ -8,7 +8,7 @@
 namespace xpt::multiplayer {
 class RemoteAircraft final : public XPMP2::Aircraft {
  public:
-  RemoteAircraft(const std::string& icaoType, const std::string& livery, const std::string& callsign);
+  explicit RemoteAircraft(const protocol::AircraftState& initial);
   void setState(const protocol::AircraftState& state) { state_ = state; }
   void UpdatePosition(float elapsedSinceLastCall, int flightLoopCounter) override;
  private:
