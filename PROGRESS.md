@@ -14,7 +14,7 @@ Updated: 2026-12-14 IST
 | M7 control transfer/recovery | LOCAL TESTED | In the live sim, a fixture guest applied pitch and host reclaim or peer loss restored pilot overrides |
 | M8 default-aircraft profiles | IN PROGRESS | All three expanded stock profiles passed selected single-Mac cockpit tests. Windows, two-simulator, and full per-aircraft acceptance checks remain. The rest of the fleet has baseline identification/profiles. |
 | M9 ground mode switching | LOCAL TESTED | The packaged Mac build matched parked C172 variants and restored the original on leave or host loss |
-| M10 airborne switching | BUILD VERIFIED | Airborne invite/request, terrain and approach guards, pose verification, and formation/airport exit compile. Core transition geometry and consent tests pass. Live transitions remain. |
+| M10 airborne switching | LOCAL TESTED | One live Mac Vision Jet accepted an airborne invitation and left into formation on the same encrypted session. Airport exit and two-simulator airborne transitions remain pending. |
 | M11 complete UI/diagnostics | BUILD VERIFIED | Native diagnostics, recovery controls, persistent settings, and optional time/weather are in both builds. Live UI and environment checks remain. |
 | M12 reliability/tests | LOCAL TESTED | 40 Mac core tests pass. Encrypted loopback covered recovery, animated aircraft packets and native flight plan delivery. Physical network interruption and FPS/stress measurements remain. |
 | M13 Mac/Windows builds | BUILD VERIFIED | ARM64 Mac build tested in X-Plane. Windows plugin and tester cross-compiled and passed x64 architecture, import and export inspection |

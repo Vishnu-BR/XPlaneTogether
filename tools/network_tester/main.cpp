@@ -1,4 +1,5 @@
 #include "CockpitFixture.hpp"
+#include "TransitionFixture.hpp"
 #include "networking/PeerTransport.hpp"
 #include "networking/SeparateSession.hpp"
 #include "protocol/CockpitWire.hpp"
@@ -326,16 +327,18 @@ int main(int argc, char** argv) {
   const bool cockpitAvionics = role == "cockpit-host-avionics" || role == "cockpit-guest-avionics";
   const bool cockpitB738 = role == "cockpit-host-b738" || role == "cockpit-guest-b738";
   const bool cockpitSf50 = role == "cockpit-host-sf50" || role == "cockpit-guest-sf50";
+  const bool transition = role == "transition-plan" || role == "transition-airborne";
   const bool cockpit = role == "cockpit-host" || role == "cockpit-guest" || cockpitClimb ||
                        cockpitAvionics || cockpitB738 || cockpitSf50;
-  if ((!lan && argc != 2) || (!host && role != "join" && role != "flight-join" && !cockpit)) {
+  if ((!lan && argc != 2) || (!host && role != "join" && role != "flight-join" && !cockpit && !transition)) {
     std::cerr << "Usage: XPlaneTogether-NetworkTester host|join|self-test|session-self-test|recovery-self-test|flight-host|flight-join\n"
               << "Pass --lan with host or join to use only local ICE candidates.\n"
               << "Fixture roles: cockpit-host|cockpit-guest|cockpit-host-climb|cockpit-host-avionics|cockpit-guest-avionics"
-                 "|cockpit-host-b738|cockpit-guest-b738|cockpit-host-sf50|cockpit-guest-sf50\n";
+                 "|cockpit-host-b738|cockpit-guest-b738|cockpit-host-sf50|cockpit-guest-sf50"
+                 "|transition-plan|transition-airborne\n";
     return 2;
   }
-  xpt::network::PeerTransport peer((lan || flight || cockpit) ? std::vector<std::string>{}
+  xpt::network::PeerTransport peer((lan || flight || cockpit || transition) ? std::vector<std::string>{}
                                         : std::vector<std::string>{"stun:stun.l.google.com:19302"});
   std::string error;
   if (host) {
@@ -350,8 +353,9 @@ int main(int argc, char** argv) {
     auto response = peer.acceptInvitation(invitation, 20s, &error); if (!response) { std::cerr << error << '\n'; return 1; }
     std::cout << "RESPONSE\n" << *response << std::endl;
   }
-  if (!peer.waitConnected((flight || cockpit) ? 120s : 30s)) { std::cerr << "Direct ICE connection failed. Check CGNAT/firewall/IPv6 availability. No TURN relay was attempted.\n"; return 1; }
+  if (!peer.waitConnected((flight || cockpit || transition) ? 120s : 30s)) { std::cerr << "Direct ICE connection failed. Check CGNAT/firewall/IPv6 availability. No TURN relay was attempted.\n"; return 1; }
   if (flight) return flightPeer(peer);
+  if (transition) return transitionFixture(peer, role == "transition-airborne");
   if (cockpit) return cockpitFixture(peer, {.hostsCockpit = role.starts_with("cockpit-host"),
                                             .climb = cockpitClimb, .avionics = cockpitAvionics,
                                             .b738 = cockpitB738, .sf50 = cockpitSf50});

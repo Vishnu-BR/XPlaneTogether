@@ -79,7 +79,8 @@ if(XPT_BUILD_NETWORK)
     set_target_properties(xpt_network PROPERTIES POSITION_INDEPENDENT_CODE ON)
     set(XPT_HAS_DATA_CHANNEL ON)
 
-    add_executable(xpt_network_tester tools/network_tester/main.cpp tools/network_tester/CockpitFixture.cpp)
+    add_executable(xpt_network_tester tools/network_tester/main.cpp tools/network_tester/CockpitFixture.cpp
+      tools/network_tester/TransitionFixture.cpp)
     target_link_libraries(xpt_network_tester PRIVATE xpt_network)
     set_target_properties(xpt_network_tester PROPERTIES
       OUTPUT_NAME XPlaneTogether-NetworkTester

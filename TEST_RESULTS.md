@@ -1,5 +1,11 @@
 # Test results
 
+## 2026-12-14 Vision Jet airborne transition on one Mac
+
+- With the packaged Mac plugin in X-Plane 12.4.4-r2, started the stock Vision SF50 above KPDX through the simulator’s local aircraft-position API. A separate localhost fixture offered an airborne shared cockpit. The simulator accepted while airborne at 4,729 ft AGL and acquired the guest position override.
+- **Leave into formation** returned the simulator to normal flight physics. Observed offset was 240 m right, 161 m aft, and 25 m above the fixture. The XPMP2 aircraft reappeared on the original encrypted session. No fresh connection event was recorded during the switch.
+- The first parked native-route test reached an active shared cockpit, but the `gps_nav_id` display dataref remained empty. Native SDK plan readback is needed to distinguish an unloaded route from a display that reports no active GPS waypoint.
+
 ## 2026-12-14 Stock Vision Jet single-Mac flight test
 
 - Used the packaged Mac plugin in X-Plane 12.4.4-r2 with the stock Cirrus Vision SF50 parked at KPDX and a new Vision Jet fixture built from the checkout. The plugin binary matched the Mac ZIP.
