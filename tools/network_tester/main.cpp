@@ -165,10 +165,12 @@ int main(int argc, char** argv) {
   const bool flight = role == "flight-host" || role == "flight-join";
   const bool cockpitClimb = role == "cockpit-host-climb";
   const bool cockpitAvionics = role == "cockpit-host-avionics" || role == "cockpit-guest-avionics";
-  const bool cockpit = role == "cockpit-host" || role == "cockpit-guest" || cockpitClimb || cockpitAvionics;
+  const bool cockpitB738 = role == "cockpit-host-b738" || role == "cockpit-guest-b738";
+  const bool cockpit = role == "cockpit-host" || role == "cockpit-guest" || cockpitClimb || cockpitAvionics || cockpitB738;
   if (!host && role != "join" && role != "flight-join" && !cockpit) {
     std::cerr << "Usage: XPlaneTogether-NetworkTester host|join|self-test|session-self-test|flight-host|flight-join\n"
-              << "Fixture roles: cockpit-host|cockpit-guest|cockpit-host-climb|cockpit-host-avionics|cockpit-guest-avionics\n";
+              << "Fixture roles: cockpit-host|cockpit-guest|cockpit-host-climb|cockpit-host-avionics|cockpit-guest-avionics"
+                 "|cockpit-host-b738|cockpit-guest-b738\n";
     return 2;
   }
   xpt::network::PeerTransport peer((flight || cockpit) ? std::vector<std::string>{}
@@ -188,8 +190,8 @@ int main(int argc, char** argv) {
   }
   if (!peer.waitConnected((flight || cockpit) ? 120s : 30s)) { std::cerr << "Direct ICE connection failed. Check CGNAT/firewall/IPv6 availability. No TURN relay was attempted.\n"; return 1; }
   if (flight) return flightPeer(peer);
-  if (cockpit) return cockpitFixture(peer, role != "cockpit-guest" && role != "cockpit-guest-avionics",
-                                     cockpitClimb, cockpitAvionics);
+  if (cockpit) return cockpitFixture(peer, {.hostsCockpit = role.starts_with("cockpit-host"),
+                                            .climb = cockpitClimb, .avionics = cockpitAvionics, .b738 = cockpitB738});
   std::cout << "Direct encrypted WebRTC connection established. Sending 60 Hz traffic for 10 seconds...\n";
   std::array<std::byte, 128> payload{}; std::uint64_t sent = 0;
   const auto until = std::chrono::steady_clock::now() + 10s;

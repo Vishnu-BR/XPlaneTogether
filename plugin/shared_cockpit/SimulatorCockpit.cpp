@@ -23,6 +23,10 @@ constexpr std::pair<Command, const char*> kCommands[] = {
     {Command::HeadingSync, "sim/autopilot/heading_sync_pilot"},
     {Command::AltitudeSync, "sim/autopilot/altitude_sync"},
     {Command::BatteryToggle, "sim/electrical/battery_1_toggle"},
+    {Command::Battery1On, "sim/electrical/battery_1_on"},
+    {Command::Battery1Off, "sim/electrical/battery_1_off"},
+    {Command::AvionicsOn, "sim/systems/avionics_on"},
+    {Command::AvionicsOff, "sim/systems/avionics_off"},
     {Command::BeaconToggle, "sim/lights/beacon_lights_toggle"},
     {Command::StrobeToggle, "sim/lights/strobe_lights_toggle"},
     {Command::LandingLightsToggle, "sim/lights/landing_lights_toggle"},
@@ -199,6 +203,19 @@ std::string SimulatorCockpit::airframe() const {
   return aircraft::isStockAirframe(path) ? path : std::string{};
 }
 
+bool SimulatorCockpit::loadB738Profile() {
+  if (airframe() != aircraft::kStockB738Airframe) return false;
+  b738_.emplace();
+  if (b738_->ready()) return true;
+  b738_.reset();
+  return false;
+}
+
+void SimulatorCockpit::unloadB738Profile() {
+  b738_.reset();
+  b738Mirrored_ = false;
+}
+
 std::optional<std::string> SimulatorCockpit::groundFlightConfig(std::string_view airframe,
                                                                 const protocol::AircraftState& position) const {
   if (!XPLMFindSymbol("XPLMInitFlight")) return std::nullopt;
@@ -251,12 +268,13 @@ protocol::CockpitSystems SimulatorCockpit::captureSystems() const {
 }
 
 SimulatorCockpit::SavedFlight SimulatorCockpit::saveFlight(const protocol::AircraftState& pose) const {
-  return {capture(pose), captureSystems()};
+  return {capture(pose), captureSystems(), b738_ ? b738_->capture() : std::nullopt};
 }
 
 void SimulatorCockpit::restoreSettings(const SavedFlight& saved) {
   applyInstruments(saved.snapshot, false, true);
   applySystems(saved.systems, true);
+  if (b738_ && saved.b738Panel) b738_->apply(*saved.b738Panel);
 }
 
 protocol::FlightControls SimulatorCockpit::controls() const {
@@ -315,7 +333,8 @@ void SimulatorCockpit::applyInstruments(const protocol::CockpitSnapshot& snapsho
     float mixture = snapshot.mixture;
     XPLMSetDatavf(mixture_, &mixture, 0, 1);
   }
-  for (std::size_t i = 0; i < lights_.size(); ++i)
+  const auto lightCount = b738Mirrored_ && !restoring ? 1u : lights_.size();
+  for (std::size_t i = 0; i < lightCount; ++i)
     set(lights_[i], static_cast<int>((snapshot.pose.lightBits & (1u << i)) != 0));
   for (std::size_t i = 0; i < radios_.size(); ++i) {
     if (restoring || i == 4 || snapshot.radios[i] != 0) set(radios_[i], static_cast<int>(snapshot.radios[i]));
@@ -334,6 +353,12 @@ void SimulatorCockpit::mirrorSystems(const protocol::CockpitSystems& systems) {
   applySystems(systems, false);
 }
 
+void SimulatorCockpit::mirrorB738Panel(const protocol::B738PanelSnapshot& panel) {
+  if (!physics_.active() || !b738_) return;
+  b738Mirrored_ = true;
+  b738_->apply(panel);
+}
+
 void SimulatorCockpit::applySystems(const protocol::CockpitSystems& systems, bool restoring) {
   for (std::size_t i = 0; i < standbyRadios_.size(); ++i) {
     if (restoring || systems.standbyRadios[i] != 0)
@@ -343,7 +368,7 @@ void SimulatorCockpit::applySystems(const protocol::CockpitSystems& systems, boo
   set(altitudeTarget_, systems.altitudeTargetFt);
   set(verticalSpeedTarget_, systems.verticalSpeedTargetFpm);
   set(barometer_, systems.barometerInHg);
-  set(speedbrake_, systems.speedbrakeHandle);
+  if (!b738Mirrored_ || restoring) set(speedbrake_, systems.speedbrakeHandle);
   setFirst(generator_, (systems.switches & 1) != 0);
   set(pitotHeat_, static_cast<int>((systems.switches & 2) != 0));
   set(fuelSelector_, static_cast<int>(systems.fuelSelector));
@@ -394,13 +419,16 @@ void SimulatorCockpit::restore(bool restorePose) {
     applyPose(saved_->snapshot.pose);
     applyInstruments(saved_->snapshot, false, true);
     if (systemsMirrored_) applySystems(saved_->systems, true);
+    if (b738Mirrored_ && b738_ && saved_->b738Panel) b738_->apply(*saved_->b738Panel);
   }
   physics_.restore();
   saved_.reset();
   systemsMirrored_ = false;
+  b738Mirrored_ = false;
 }
 
 bool SimulatorCockpit::applyCommand(protocol::CockpitCommand id) {
+  if (b738_ && b738_->applyCommand(id)) return true;
   for (const auto& binding : commands_) {
     if (binding.id == id && !binding.navId) {
       XPLMCommandOnce(binding.ref);
@@ -411,6 +439,9 @@ bool SimulatorCockpit::applyCommand(protocol::CockpitCommand id) {
 }
 
 std::optional<protocol::CockpitCommand> SimulatorCockpit::guestCommand(XPLMCommandRef ref) const {
+  if (b738_) {
+    if (const auto command = b738_->commandFor(ref)) return command;
+  }
   const auto binding = std::find_if(commands_.begin(), commands_.end(), [ref](const auto& entry) { return entry.ref == ref; });
   if (binding == commands_.end()) return std::nullopt;
   if (!binding->navId) return binding->id;

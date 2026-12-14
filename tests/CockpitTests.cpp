@@ -14,7 +14,8 @@ using xpt::session::CockpitPhase;
 TEST_CASE("cockpit command packets carry only recognized switch and avionics actions") {
   for (auto command : {CockpitCommand::FlapsDown, CockpitCommand::Com1FineUp833, CockpitCommand::Nav2CoarseDown,
                        CockpitCommand::TransponderClear, CockpitCommand::TransponderDigit7,
-                       CockpitCommand::TransponderAltitude}) {
+                       CockpitCommand::TransponderAltitude, CockpitCommand::B738PositionLightsUp,
+                       CockpitCommand::B738McpSpeedDown}) {
     const std::array body{static_cast<std::byte>(command)};
     REQUIRE(decodeCockpitCommand(body) == command);
   }
@@ -22,6 +23,38 @@ TEST_CASE("cockpit command packets carry only recognized switch and avionics act
   REQUIRE(!decodeCockpitCommand(std::array{std::byte{0xFF}}));
   REQUIRE(!decodeCockpitCommand(std::array{static_cast<std::byte>(CockpitCommand::StarterEngage1)}));
   REQUIRE(!decodeCockpitCommand(std::array{static_cast<std::byte>(CockpitCommand::TransponderDigit7), std::byte{0}}));
+}
+
+TEST_CASE("stock 737 panel state round trips and rejects invalid selector and speed values") {
+  B738PanelSnapshot panel;
+  panel.selectedSpeed = 0.78F;
+  panel.speedbrakeLever = 0.0889F;
+  panel.landingLights = {0.0F, 1.0F, 1.0F, 0.0F};
+  panel.positionLights = -1;
+  panel.taxiLights = 2;
+  panel.transponderSelector = 3;
+  panel.mach = true;
+  panel.parkingValve = true;
+  const auto body = encodeB738Panel(panel);
+  const auto decoded = decodeB738Panel(body);
+  REQUIRE(decoded);
+  REQUIRE(decoded->selectedSpeed == panel.selectedSpeed);
+  REQUIRE(decoded->speedbrakeLever == panel.speedbrakeLever);
+  REQUIRE(decoded->landingLights == panel.landingLights);
+  REQUIRE(decoded->positionLights == panel.positionLights);
+  REQUIRE(decoded->taxiLights == panel.taxiLights);
+  REQUIRE(decoded->transponderSelector == panel.transponderSelector);
+  REQUIRE(decoded->mach && decoded->parkingValve);
+  REQUIRE(!decodeB738Panel(std::span<const std::byte>(body).first(body.size() - 1)));
+
+  panel.transponderSelector = 6;
+  REQUIRE(!decodeB738Panel(encodeB738Panel(panel)));
+  panel.transponderSelector = 5;
+  panel.selectedSpeed = 2.1F;
+  REQUIRE(!decodeB738Panel(encodeB738Panel(panel)));
+  panel.selectedSpeed = 0.8F;
+  panel.speedbrakeLever = 1.01F;
+  REQUIRE(!decodeB738Panel(encodeB738Panel(panel)));
 }
 
 namespace {

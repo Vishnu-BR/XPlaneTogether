@@ -145,4 +145,43 @@ std::optional<CockpitSystems> decodeCockpitSystems(std::span<const std::byte> bo
       systems.switches > 3 || systems.fuelSelector > 5 || systems.transponderMode > 7) return std::nullopt;
   return systems;
 }
+
+std::vector<std::byte> encodeB738Panel(const B738PanelSnapshot& panel) {
+  std::vector<std::byte> body;
+  body.reserve(40);
+  put(body, std::bit_cast<std::uint32_t>(panel.selectedSpeed));
+  put(body, std::bit_cast<std::uint32_t>(panel.speedbrakeLever));
+  for (float light : panel.landingLights) put(body, std::bit_cast<std::uint32_t>(light));
+  put(body, static_cast<std::uint32_t>(panel.positionLights) + 1u);
+  put(body, static_cast<std::uint32_t>(panel.taxiLights));
+  put(body, static_cast<std::uint32_t>(panel.transponderSelector));
+  put(body, (panel.mach ? 1u : 0u) | (panel.parkingValve ? 2u : 0u));
+  return body;
+}
+
+std::optional<B738PanelSnapshot> decodeB738Panel(std::span<const std::byte> body) {
+  if (body.size() != 40) return std::nullopt;
+  const auto position = get(body.subspan(24));
+  const auto taxi = get(body.subspan(28));
+  const auto transponder = get(body.subspan(32));
+  const auto flags = get(body.subspan(36));
+  if (position > 2 || taxi > 2 || transponder > 5 || flags > 3) return std::nullopt;
+
+  const auto value = [body](std::size_t offset) { return std::bit_cast<float>(get(body.subspan(offset))); };
+  B738PanelSnapshot panel;
+  panel.selectedSpeed = value(0);
+  panel.speedbrakeLever = value(4);
+  panel.mach = (flags & 1u) != 0;
+  panel.parkingValve = (flags & 2u) != 0;
+  if (!(panel.selectedSpeed >= 0.0F && panel.selectedSpeed <= (panel.mach ? 2.0F : 999.0F)) ||
+      !ratio(panel.speedbrakeLever)) return std::nullopt;
+  for (std::size_t i = 0; i < panel.landingLights.size(); ++i) {
+    panel.landingLights[i] = value(8 + 4 * i);
+    if (!ratio(panel.landingLights[i])) return std::nullopt;
+  }
+  panel.positionLights = static_cast<int>(position) - 1;
+  panel.taxiLights = static_cast<int>(taxi);
+  panel.transponderSelector = static_cast<int>(transponder);
+  return panel;
+}
 }

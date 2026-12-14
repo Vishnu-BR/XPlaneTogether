@@ -46,6 +46,8 @@ class SharedFlight {
   bool readyToJoin() const;
   void acceptInvite(session::CockpitLink::Time now);
   void updateMatch(session::CockpitLink::Time now);
+  void refreshAircraftBindings(session::CockpitLink::Time now);
+  void releaseAircraftBindings();
   void handle(network::TimedCockpitPacket packet, session::CockpitLink::Time now);
   void send(std::optional<protocol::CockpitSignal> signal);
   void recover(bool restorePose = true);
@@ -56,12 +58,14 @@ class SharedFlight {
   std::uint32_t generation_{};
   std::uint32_t nextId_{};
   bool connected_{};
+  bool refreshAircraftBindings_{true};
   std::optional<protocol::AircraftState> local_, remote_;
   std::optional<protocol::CockpitSnapshot> snapshot_;
   std::optional<protocol::FlightControls> controls_;
   std::optional<AircraftMatch> match_;
   sync::AircraftInterpolator pose_{std::chrono::milliseconds(65)};
   session::CockpitLink::Time lastSnapshot_{}, nextSnapshot_{}, nextSystems_{}, nextControls_{}, firstInput_{}, nextCommand_{};
+  session::CockpitLink::Time nextAircraftBindingAttempt_{};
   std::string notice_;
 };
 }

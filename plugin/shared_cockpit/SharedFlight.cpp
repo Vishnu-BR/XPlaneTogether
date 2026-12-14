@@ -1,5 +1,6 @@
 #include "shared_cockpit/SharedFlight.hpp"
 
+#include "aircraft_profiles/AircraftProfile.hpp"
 #include "protocol/StateCodec.hpp"
 
 #include <algorithm>
@@ -34,9 +35,33 @@ SharedFlight::SharedFlight(network::SeparateSession& transport) : transport_(tra
 }
 
 SharedFlight::~SharedFlight() {
+  recover();
+  releaseAircraftBindings();
   for (const auto& binding : simulator_.bindings())
     XPLMUnregisterCommandHandler(binding.ref, commandHandler, 1, this);
-  recover();
+}
+
+void SharedFlight::refreshAircraftBindings(Link::Time now) {
+  if (!refreshAircraftBindings_ || !local_ || now < nextAircraftBindingAttempt_) return;
+  if (simulator_.airframe() != aircraft::kStockB738Airframe) {
+    refreshAircraftBindings_ = false;
+    return;
+  }
+  nextAircraftBindingAttempt_ = now + 500ms;
+  if (!simulator_.loadB738Profile()) return;
+  for (const auto& binding : simulator_.b738()->bindings())
+    XPLMRegisterCommandHandler(binding.second, commandHandler, 1, this);
+  refreshAircraftBindings_ = false;
+}
+
+void SharedFlight::releaseAircraftBindings() {
+  if (const auto& profile = simulator_.b738()) {
+    for (const auto& binding : profile->bindings())
+      XPLMUnregisterCommandHandler(binding.second, commandHandler, 1, this);
+    simulator_.unloadB738Profile();
+  }
+  refreshAircraftBindings_ = true;
+  nextAircraftBindingAttempt_ = {};
 }
 
 bool SharedFlight::readyToJoin() const {
@@ -146,6 +171,7 @@ void SharedFlight::aircraftLoaded() {
   } else {
     reset(false);
   }
+  releaseAircraftBindings();
 }
 
 void SharedFlight::aircraftUnloaded() {
@@ -154,6 +180,7 @@ void SharedFlight::aircraftUnloaded() {
   } else {
     reset(false);
   }
+  releaseAircraftBindings();
 }
 
 void SharedFlight::updateMatch(Link::Time now) {
@@ -163,6 +190,7 @@ void SharedFlight::updateMatch(Link::Time now) {
   const auto& wanted = returning ? match_->original : match_->target;
   if (match_->loadObserved && local_ && parked(*local_) && airframe == wanted) {
     if (returning) {
+      if (match_->saved.b738Panel && !simulator_.b738() && now < match_->deadline) return;
       simulator_.restoreSettings(match_->saved);
       match_.reset();
       notice_ = "Original parked aircraft restored.";
@@ -231,6 +259,9 @@ void SharedFlight::handle(network::TimedCockpitPacket message, Link::Time now) {
   } else if (packet.kind == Kind::SystemsSnapshot && link_.phase() == Phase::Guest &&
              now - message.receivedAt <= 500ms) {
     if (auto systems = protocol::decodeCockpitSystems(body)) simulator_.mirrorSystems(*systems);
+  } else if (packet.kind == Kind::B738PanelSnapshot && link_.phase() == Phase::Guest &&
+             now - message.receivedAt <= 500ms) {
+    if (auto panel = protocol::decodeB738Panel(body)) simulator_.mirrorB738Panel(*panel);
   } else if (packet.kind == Kind::FlightControls && now - message.receivedAt <= 250ms &&
              link_.acceptsRemoteControls(id, packet.ownershipEpoch)) {
     if (auto controls = protocol::decodeFlightControls(body)) {
@@ -256,6 +287,7 @@ void SharedFlight::update(const network::SessionView& session,
   connected_ = session.phase == network::SessionPhase::Connected;
   local_ = local;
   remote_ = std::move(remote);
+  refreshAircraftBindings(now);
   updateMatch(now);
   if (!connected_) return;
   for (int i = 0; i < 32; ++i) {
@@ -283,6 +315,13 @@ void SharedFlight::update(const network::SessionView& session,
     nextSystems_ = now + 100ms;
     const auto payload = protocol::encodeCockpitSystems(simulator_.captureSystems());
     transport_.sendCockpit(protocol::cockpitPacket(Kind::SystemsSnapshot, link_.id(), link_.epoch(), payload), generation_);
+    if (const auto& profile = simulator_.b738()) {
+      if (const auto panel = profile->capture()) {
+        const auto panelPayload = protocol::encodeB738Panel(*panel);
+        transport_.sendCockpit(protocol::cockpitPacket(Kind::B738PanelSnapshot, link_.id(), link_.epoch(), panelPayload),
+                               generation_);
+      }
+    }
   }
 
   if (simulator_.mirroring() && snapshot_) {
@@ -310,6 +349,7 @@ void SharedFlight::update(const network::SessionView& session,
 int SharedFlight::commandHandler(XPLMCommandRef command, XPLMCommandPhase phase, void* refcon) {
   auto& self = *static_cast<SharedFlight*>(refcon);
   if (self.link_.phase() != Phase::Guest) return 1;
+  if (const auto& profile = self.simulator_.b738(); profile && profile->applying()) return 1;
   if (phase == xplm_CommandBegin) {
     if (const auto id = self.simulator_.guestCommand(command)) {
       const std::array body{static_cast<std::byte>(*id)};

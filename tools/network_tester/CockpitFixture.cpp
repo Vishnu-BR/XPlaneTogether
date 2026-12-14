@@ -1,5 +1,6 @@
 #include "CockpitFixture.hpp"
 
+#include "aircraft_profiles/AircraftProfile.hpp"
 #include "networking/PeerTransport.hpp"
 #include "protocol/CockpitWire.hpp"
 #include "protocol/Packet.hpp"
@@ -11,15 +12,19 @@
 #include <iostream>
 #include <thread>
 
-int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool climb, bool avionics) {
+int cockpitFixture(xpt::network::PeerTransport& peer, CockpitFixtureOptions options) {
   using namespace std::chrono_literals;
   using namespace xpt::protocol;
   using xpt::network::Channel;
   using xpt::session::CockpitLink;
   using Phase = xpt::session::CockpitPhase;
   using Clock = std::chrono::steady_clock;
+  const std::string_view aircraftType = options.b738 ? "B738" : "C172";
+  const std::string_view airframe = options.b738 ? xpt::aircraft::kStockB738Airframe :
+                                                   "Aircraft/Laminar Research/Cessna 172 SP/Cessna_172SP.acf";
   CockpitLink link;
   std::optional<AircraftState> parked;
+  std::optional<B738PanelSnapshot> firstB738Panel;
   std::array<std::uint32_t, 5> sequence{};
   bool wasActive = false;
   bool reportedLeave = false;
@@ -29,6 +34,7 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool cl
   bool sentAvionics = false;
   bool ownershipReported = false;
   bool requestedInvite = false;
+  bool sentB738Commands = false;
   Clock::time_point activeSince{};
   constexpr std::array avionicsCommands{CockpitCommand::Com1FineUp833, CockpitCommand::Nav2FineUp,
       CockpitCommand::TransponderStandby, CockpitCommand::TransponderClear, CockpitCommand::TransponderDigit4,
@@ -58,17 +64,17 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool cl
       if (!packet) continue;
       if (packet->kind == MessageKind::AircraftState && !parked) {
         auto pose = decodeAircraftState(packet->payload);
-        if (pose && pose->icaoType == "C172" && pose->onGround) {
+        if (pose && pose->icaoType == aircraftType && pose->onGround) {
           parked = std::move(pose);
           parked->latitudeDeg += 0.00025;
           parked->linearVelocityMps = {};
-          std::cout << "PARKED_C172_RECEIVED" << std::endl;
+          std::cout << "PARKED_" << aircraftType << "_RECEIVED" << std::endl;
         }
       } else if (packet->kind == MessageKind::SessionControl) {
         auto message = decodeCockpitSignal(*packet);
         if (!message) continue;
         signal(link.receive(*message, now));
-        if (link.phase() == Phase::InviteReceived && !hostsCockpit) signal(link.answer(true, now));
+        if (link.phase() == Phase::InviteReceived && !options.hostsCockpit) signal(link.answer(true, now));
         if (link.phase() == Phase::Guest && link.transferPending()) signal(link.transferAction(now));
       } else if (packet->kind == MessageKind::StateSnapshot && link.phase() == Phase::GuestPreparing &&
                  cockpitId(packet->payload) == link.id() &&
@@ -79,7 +85,11 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool cl
                  packet->ownershipEpoch == link.epoch() &&
                  decodeCockpitSystems(std::span<const std::byte>(packet->payload).subspan(4))) {
         receivedSystems = true;
-      } else if (avionics && link.phase() == Phase::Host && packet->kind == MessageKind::CockpitCommand &&
+      } else if (options.b738 && !firstB738Panel && link.phase() == Phase::Guest &&
+                 packet->kind == MessageKind::B738PanelSnapshot && cockpitId(packet->payload) == link.id() &&
+                 packet->ownershipEpoch == link.epoch()) {
+        firstB738Panel = decodeB738Panel(std::span<const std::byte>(packet->payload).subspan(4));
+      } else if (options.avionics && link.phase() == Phase::Host && packet->kind == MessageKind::CockpitCommand &&
                  cockpitId(packet->payload) == link.id() && packet->ownershipEpoch == link.epoch()) {
         const auto input = decodeCockpitCommand(std::span<const std::byte>(packet->payload).subspan(4));
         if (receivedAvionics < avionicsCommands.size() && input == avionicsCommands[receivedAvionics]) {
@@ -102,13 +112,20 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool cl
       std::cout << "COCKPIT_FIXTURE_CONTROLS" << std::endl;
       command(CockpitCommand::FlapsDown);
     }
-    if (reportedSystems && !triedPitot && link.phase() == Phase::Guest && now - activeSince >= 250ms) {
+    if (reportedSystems && !options.b738 && !triedPitot && link.phase() == Phase::Guest && now - activeSince >= 250ms) {
       triedPitot = true;
       command(CockpitCommand::PitotHeatToggle);
     }
-    if (avionics && reportedSystems && !sentAvionics && link.phase() == Phase::Guest && now - activeSince >= 750ms) {
+    if (options.avionics && reportedSystems && !sentAvionics && link.phase() == Phase::Guest && now - activeSince >= 750ms) {
       sentAvionics = true;
       for (const auto input : avionicsCommands) command(input);
+    }
+    if (firstB738Panel && !sentB738Commands && link.phase() == Phase::Guest && now - activeSince >= 750ms) {
+      sentB738Commands = true;
+      command(firstB738Panel->positionLights < 1 ? CockpitCommand::B738PositionLightsUp : CockpitCommand::B738PositionLightsDown);
+      command(firstB738Panel->taxiLights < 2 ? CockpitCommand::B738TaxiLightsDown : CockpitCommand::B738TaxiLightsUp);
+      command(CockpitCommand::B738McpSpeedUp);
+      std::cout << "B738_PANEL_COMMANDS_SENT" << std::endl;
     }
     if (wasActive && link.phase() == Phase::Independent && !reportedLeave) {
       std::cout << "COCKPIT_FIXTURE_LEFT" << std::endl;
@@ -121,9 +138,9 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool cl
       transmit(Channel::Position, std::move(packet));
       ++separateUpdates;
     }
-    if (hostsCockpit && separateUpdates >= 15 && !requestedInvite) {
+    if (options.hostsCockpit && separateUpdates >= 15 && !requestedInvite) {
       requestedInvite = true;
-      signal(link.invite(0x173721u, "Aircraft/Laminar Research/Cessna 172 SP/Cessna_172SP.acf", now));
+      signal(link.invite(0x173721u, std::string(airframe), now));
       std::cout << "COCKPIT_FIXTURE_INVITED" << std::endl;
     }
     if (parked && link.publishingPose()) {
@@ -132,7 +149,7 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool cl
       if (wasActive) {
         const double elapsed = std::chrono::duration<double>(now - activeSince).count();
         snapshot.pose.latitudeDeg += 0.00008 * std::sin(elapsed);
-        if (climb && elapsed > 3.0) {
+        if (options.climb && elapsed > 3.0) {
           const double climbingSeconds = std::min(elapsed - 3.0, 10.0);
           snapshot.pose.latitudeDeg = parked->latitudeDeg + 0.00008 * std::sin(3.0) +
                                       35.0 * (elapsed - 3.0) / 111'320.0;
@@ -166,6 +183,18 @@ int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool cl
       systems.transponderMode = receivedAvionics >= 3 ? 1 : 3;
       transmit(Channel::Snapshots, cockpitPacket(MessageKind::SystemsSnapshot, link.id(), link.epoch(),
                                                  encodeCockpitSystems(systems)));
+      if (options.b738) {
+        B738PanelSnapshot panel;
+        panel.selectedSpeed = 210;
+        panel.speedbrakeLever = 0.0889F;
+        panel.landingLights = {1, 0, 1, 0};
+        panel.positionLights = 1;
+        panel.taxiLights = 1;
+        panel.parkingValve = true;
+        panel.transponderSelector = 4;
+        transmit(Channel::Snapshots, cockpitPacket(MessageKind::B738PanelSnapshot, link.id(), link.epoch(),
+                                                   encodeB738Panel(panel)));
+      }
     }
     if (link.phase() == Phase::Guest && link.guestFlying()) {
       FlightControls controls;

@@ -22,6 +22,7 @@ enum class MessageKind : std::uint8_t {
   Ping = 7,
   Pong = 8,
   SystemsSnapshot = 9,
+  B738PanelSnapshot = 10,
 };
 
 struct Packet {
@@ -135,6 +136,34 @@ enum class CockpitCommand : std::uint16_t {
   TransponderDigit5,
   TransponderDigit6,
   TransponderDigit7,
+  B738PositionLightsUp,
+  B738PositionLightsDown,
+  B738TaxiLightsUp,
+  B738TaxiLightsDown,
+  B738LandingLightsAll,
+  B738ParkingBrake,
+  B738SpeedbrakeExtend,
+  B738SpeedbrakeRetract,
+  B738McpSpeedUp,
+  B738McpSpeedDown,
+  B738McpVerticalSpeedUp,
+  B738McpVerticalSpeedDown,
+  B738McpSpeedUnits,
+  B738TransponderUp,
+  B738TransponderDown,
+  B738TransponderIdent,
+  B738TransponderThousandsUp,
+  B738TransponderThousandsDown,
+  B738TransponderHundredsUp,
+  B738TransponderHundredsDown,
+  B738TransponderTensUp,
+  B738TransponderTensDown,
+  B738TransponderOnesUp,
+  B738TransponderOnesDown,
+  Battery1On,
+  Battery1Off,
+  AvionicsOn,
+  AvionicsOff,
 };
 
 }

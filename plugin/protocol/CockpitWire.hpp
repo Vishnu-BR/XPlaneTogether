@@ -42,6 +42,17 @@ struct CockpitSystems {
   std::uint32_t transponderMode{};
 };
 
+struct B738PanelSnapshot {
+  float selectedSpeed{};
+  float speedbrakeLever{};
+  std::array<float, 4> landingLights{};
+  int positionLights{};
+  int taxiLights{};
+  int transponderSelector{};
+  bool mach{};
+  bool parkingValve{};
+};
+
 // All shared-cockpit payloads begin with their invitation ID.
 std::uint32_t cockpitId(std::span<const std::byte> payload);
 Packet cockpitPacket(MessageKind kind, std::uint32_t id, std::uint32_t epoch, std::span<const std::byte> body);
@@ -52,4 +63,6 @@ std::vector<std::byte> encodeCockpitSnapshot(const CockpitSnapshot& snapshot);
 std::optional<CockpitSnapshot> decodeCockpitSnapshot(std::span<const std::byte> body);
 std::vector<std::byte> encodeCockpitSystems(const CockpitSystems& systems);
 std::optional<CockpitSystems> decodeCockpitSystems(std::span<const std::byte> body);
+std::vector<std::byte> encodeB738Panel(const B738PanelSnapshot& panel);
+std::optional<B738PanelSnapshot> decodeB738Panel(std::span<const std::byte> body);
 }

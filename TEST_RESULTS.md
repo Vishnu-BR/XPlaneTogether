@@ -1,5 +1,11 @@
 # Test results
 
+## 2026-12-14 Stock Laminar 737-800 development build
+
+- macOS ARM64 and Windows x64 plugin and network tester builds completed. Test execution and simulator installation were deferred for this build.
+- The first later simulator check uses a parked stock Laminar 737-800 with a local fixture. Run `scripts/smoke_shared_cockpit_macos.py <Log.txt> <tester> --b738` to exercise both roles. Check position and taxi lights and the MCP speed knob from the monitoring seat. Check the guest's landing lights, parking-brake valve, speedbrake position, transponder selector, and original cockpit restoration.
+- For the two-computer check, confirm parked joining and flight-control handoff in the 737. Use the Flaps Up/Down and landing gear commands during the initial check. The cockpit's direct drag inputs and the full overhead and FMC are follow-up work.
+
 ## 2026-12-14 C172 copilot radio and transponder controls
 
 - The macOS ARM64 and Windows x64 builds completed and the macOS core suite passed 24/24 cases.

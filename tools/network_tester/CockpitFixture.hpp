@@ -2,4 +2,11 @@
 
 namespace xpt::network { class PeerTransport; }
 
-int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit, bool climb, bool avionics);
+struct CockpitFixtureOptions {
+  bool hostsCockpit{};
+  bool climb{};
+  bool avionics{};
+  bool b738{};
+};
+
+int cockpitFixture(xpt::network::PeerTransport& peer, CockpitFixtureOptions options);

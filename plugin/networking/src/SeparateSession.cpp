@@ -17,7 +17,8 @@ std::optional<Channel> forCockpitKind(protocol::MessageKind kind) {
     case Kind::CockpitCommand: return Channel::CockpitCommands;
     case Kind::FlightControls: return Channel::FlightControls;
     case Kind::StateSnapshot:
-    case Kind::SystemsSnapshot: return Channel::Snapshots;
+    case Kind::SystemsSnapshot:
+    case Kind::B738PanelSnapshot: return Channel::Snapshots;
     default: return std::nullopt;
   }
 }
@@ -49,6 +50,7 @@ bool SeparateSession::sendCockpit(protocol::Packet packet, std::uint32_t generat
   TimedCockpitPacket timed{std::move(packet), Clock::now(), generation};
   if (*channel == Channel::FlightControls) return controlsOut_.pushLatest(std::move(timed));
   if (timed.packet.kind == protocol::MessageKind::SystemsSnapshot) return systemsOut_.pushLatest(std::move(timed));
+  if (timed.packet.kind == protocol::MessageKind::B738PanelSnapshot) return panelOut_.pushLatest(std::move(timed));
   if (*channel == Channel::Snapshots) return stateOut_.pushLatest(std::move(timed));
   return commandsOut_.tryPush(std::move(timed));
 }
@@ -57,6 +59,7 @@ std::optional<TimedCockpitPacket> SeparateSession::receiveCockpit() {
   if (auto command = commandsIn_.tryPop()) return command;
   if (auto state = stateIn_.tryPop()) return state;
   if (auto systems = systemsIn_.tryPop()) return systems;
+  if (auto panel = panelIn_.tryPop()) return panel;
   return controlsIn_.tryPop();
 }
 
@@ -80,8 +83,8 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
     for (auto& tracker : remoteSequence) tracker.reset();
     sequence.fill(0);
     pendingCommand.reset();
-    for (auto* queue : {&commandsOut_, &controlsOut_, &stateOut_, &systemsOut_,
-                        &commandsIn_, &controlsIn_, &stateIn_, &systemsIn_}) {
+    for (auto* queue : {&commandsOut_, &controlsOut_, &stateOut_, &systemsOut_, &panelOut_,
+                        &commandsIn_, &controlsIn_, &stateIn_, &systemsIn_, &panelIn_}) {
       while (queue->tryPop()) {}
     }
     while (inbound_.tryPop()) {}
@@ -173,6 +176,8 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
           sendCockpitPacket(*state, Channel::Snapshots);
         if (auto systems = systemsOut_.tryPop(); systems && now - systems->receivedAt <= 250ms)
           sendCockpitPacket(*systems, Channel::Snapshots);
+        if (auto panel = panelOut_.tryPop(); panel && now - panel->receivedAt <= 250ms)
+          sendCockpitPacket(*panel, Channel::Snapshots);
 
         if (const auto aircraft = outbound_.tryPop()) {
           protocol::Packet packet;
@@ -201,6 +206,7 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
             TimedCockpitPacket timed{std::move(*packet), incoming->receivedAt, current.generation};
             if (channel == Channel::FlightControls) controlsIn_.pushLatest(std::move(timed));
             else if (timed.packet.kind == protocol::MessageKind::SystemsSnapshot) systemsIn_.pushLatest(std::move(timed));
+            else if (timed.packet.kind == protocol::MessageKind::B738PanelSnapshot) panelIn_.pushLatest(std::move(timed));
             else if (channel == Channel::Snapshots) stateIn_.pushLatest(std::move(timed));
             else if (!commandsIn_.tryPush(std::move(timed))) throw std::runtime_error("Cockpit command queue full");
           }

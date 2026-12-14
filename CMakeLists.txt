@@ -101,6 +101,7 @@ if(XPT_BUILD_PLUGIN)
     plugin/xplane/LocalAircraft.cpp
     plugin/multiplayer/RemoteAircraft.cpp
     plugin/shared_cockpit/XPlaneDatarefs.cpp
+    plugin/shared_cockpit/B738Cockpit.cpp
     plugin/shared_cockpit/SimulatorCockpit.cpp
     plugin/ui/NativeWindow.cpp
   )

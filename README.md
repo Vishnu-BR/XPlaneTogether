@@ -22,6 +22,8 @@ Install the matching preview builds on both computers. Start a Separate Aircraft
 
 The expanded systems preview also mirrors standby COM/NAV frequencies, selected autopilot targets, pilot barometer, speedbrake handle, generator 1, pilot pitot heat, fuel selector, and transponder mode. In the C172, the guest can tune COM/NAV with the panel's GNS radio knobs and enter a transponder code or mode while the host flies. The GNS COM/NAV tuning selection stays local to each seat. The host applies the tuning and returns the resulting settings over the session.
 
+The stock Laminar 737-800 development build adds its own position, taxi and landing light controls, parking brake, speedbrake step commands, selected MCP speed and vertical speed, and transponder knobs. The guest receives the host's 737 switch positions and selected speed. This build is ready for its first simulator check.
+
 See [TEST_RESULTS.md](TEST_RESULTS.md) for results and [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for preview limits.
 
 Build on macOS:

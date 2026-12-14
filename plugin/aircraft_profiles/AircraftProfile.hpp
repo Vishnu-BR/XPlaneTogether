@@ -9,6 +9,8 @@
 #include <vector>
 
 namespace xpt::aircraft {
+inline constexpr std::string_view kStockB738Airframe = "Aircraft/Laminar Research/Boeing 737-800/b738.acf";
+
 struct AircraftProfile {
   std::string id;
   std::filesystem::path acfPath;

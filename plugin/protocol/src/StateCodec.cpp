@@ -138,7 +138,7 @@ std::optional<FlightControls> decodeFlightControls(std::span<const std::byte> by
 bool validCommand(CockpitCommand command) noexcept {
   const auto value = static_cast<std::uint16_t>(command);
   return value >= static_cast<std::uint16_t>(CockpitCommand::GearToggle) &&
-         value <= static_cast<std::uint16_t>(CockpitCommand::TransponderDigit7) &&
+         value <= static_cast<std::uint16_t>(CockpitCommand::AvionicsOff) &&
          command != CockpitCommand::StarterEngage1 && command != CockpitCommand::StarterEngage2;
 }
 

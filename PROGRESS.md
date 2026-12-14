@@ -12,7 +12,7 @@ Updated: 2026-12-14 IST
 | M5 smooth formation/animations | IN PROGRESS | Interpolation and bounded extrapolation tested. Runway screenshots show the moving peer aircraft. Full formation flight and detailed animations remain |
 | M6 shared-cockpit engine | PREVIEW | The stock C172 mirrors position and baseline systems. The guest's GNS radio and transponder commands passed local simulator tests. Aircraft-specific systems remain |
 | M7 control transfer/recovery | LOCAL TESTED | In the live sim, a fixture guest applied pitch and host reclaim or peer loss restored pilot overrides |
-| M8 default-aircraft profiles | IN PROGRESS | Runtime discovery and baseline mappings exist for installed defaults; aircraft-specific validation pending |
+| M8 default-aircraft profiles | IN PROGRESS | Stock 737-800 light, brake, MCP and transponder mappings compile on both platforms. Simulator validation remains pending |
 | M9 ground mode switching | LOCAL TESTED | The packaged Mac build matched parked C172 variants and restored the original on leave or host loss |
 | M10 airborne switching | NOT STARTED | A fixture climb after ground entry passed. Entering shared cockpit while airborne remains |
 | M11 complete UI/diagnostics | IN PROGRESS | Native window provides connection controls, shared cockpit invitation and ownership actions, and RTT. Full diagnostics remain |

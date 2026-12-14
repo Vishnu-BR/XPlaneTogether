@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocol/CockpitWire.hpp"
+#include "shared_cockpit/B738Cockpit.hpp"
 #include "shared_cockpit/XPlaneDatarefs.hpp"
 
 #include <XPLMUtilities.h>
@@ -18,6 +19,7 @@ class SimulatorCockpit {
   struct SavedFlight {
     protocol::CockpitSnapshot snapshot;
     protocol::CockpitSystems systems;
+    std::optional<protocol::B738PanelSnapshot> b738Panel;
   };
 
   SimulatorCockpit();
@@ -34,12 +36,16 @@ class SimulatorCockpit {
   bool beginGuest(const protocol::AircraftState& pose);
   void mirror(const protocol::CockpitSnapshot& snapshot, bool guestFlying = false);
   void mirrorSystems(const protocol::CockpitSystems& systems);
+  void mirrorB738Panel(const protocol::B738PanelSnapshot& panel);
   bool applyControls(const protocol::FlightControls& controls, float blend);
   void returnControls();
   void restore(bool restorePose);
   [[nodiscard]] bool mirroring() const { return physics_.active(); }
   [[nodiscard]] bool remotePilot() const { return input_.active(); }
   [[nodiscard]] const std::vector<CommandBinding>& bindings() const { return commands_; }
+  [[nodiscard]] const std::optional<B738Cockpit>& b738() const { return b738_; }
+  bool loadB738Profile();
+  void unloadB738Profile();
   [[nodiscard]] std::optional<protocol::CockpitCommand> guestCommand(XPLMCommandRef ref) const;
   bool applyCommand(protocol::CockpitCommand id);
 
@@ -58,9 +64,11 @@ class SimulatorCockpit {
   std::array<XPLMDataRef, 5> lights_{}, radios_{};
   std::array<XPLMDataRef, 4> standbyRadios_{};
   std::vector<CommandBinding> commands_;
+  std::optional<B738Cockpit> b738_;
   OverrideGuard physics_, input_;
   std::optional<SavedFlight> saved_;
   bool systemsMirrored_{};
+  bool b738Mirrored_{};
   protocol::FlightControls startControls_;
 };
 }

@@ -6,6 +6,7 @@
 - Shared cockpit preview requires both aircraft to start parked nearby. The matching preview can load installed stock variants when the guest's engines are off. Aircraft matching starts fresh parked flights and preserves the guest's original model, parked location, and mapped settings on a normal return. Full simulator flight setup and aircraft-specific state remain outside the saved state.
 - Shared snapshots cover position, attitude, basic flight indications, parking brake, flaps, gear handle, selected switches and exterior lights, radios, and transponder. C172 GNS radio tuning and transponder code and mode are shared. GPS navigation pages and flight plans, G1000-specific controls, engine operations, fuel quantities, and airborne mode switching remain incomplete.
 - The shared-cockpit smoke check uses a stock C172 SP and a local fixture peer. Other aircraft, extended flight and two real simulators remain unverified.
+- The stock 737-800 adapter is build-verified only. Flap and gear changes use X-Plane's shared commands. Forwarding cockpit drag manipulators, additional overhead systems and FMC inputs remains pending.
 - Automatic reconnect and network quality metrics beyond libdatachannel RTT/byte counters are incomplete.
 - Windows x64 packages passed static binary and archive inspection. Windows execution and simulator testing are pending.
 - macOS binaries are ad-hoc/un-signed development artifacts and have not been notarized.
