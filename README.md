@@ -26,6 +26,10 @@ The stock Laminar 737-800 preview shares lights, parking brake, MCP targets, tra
 
 The 737 supports guest MCP mode commands, including LNAV, VNAV, VOR/LOC, APP, CMD A/B, CWS A/B, and TO/GA. In the guest's session window or **Plugins → XPlaneTogether**, open **Shared 737 FMC / MCP**. The window shows the host's MCP lights and both CDU pages with clickable keys and the EXEC indication. The guest can also press the stock CDU keypad in the 3‑D cockpit. The host FMC computes and executes the route. The guest's native CDU and navigation display run locally. The 737 preview is build-verified and awaits live simulator validation.
 
+The stock Laminar Cirrus Vision SF50 preview shares batteries and generators, the fuel selector, exterior lights, parking brake, gear and flaps, bleed and fresh air, cabin fan and dump, oxygen, and probe, inlet, wing, and windshield heat. Either player can operate the mapped buttons while the other flies. The host applies the AP, FD, HDG, NAV, APR, ALT, VNV, VS, FLC, level, yaw damper, and pitch-step commands.
+
+The guest can tune radios and forward the supported G1000 pilot PFD and center MFD controls, including FPL, Direct-To, PROC, ENT, CLR, cursor, and FMS knobs. Open **Vision Jet Route** in the session window or **Plugins → XPlaneTogether** to see the host's active route and autopilot modes. The host sees the route editing dialogs. The guest's map range, panning, display selection, softkeys, brightness, and native displays remain local. The host operates engine start, fire suppression, and CAPS for the shared aircraft. The SF50 preview is build-verified and awaits live simulator validation.
+
 See [TEST_RESULTS.md](TEST_RESULTS.md) for results and [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for preview limits.
 
 Build on macOS:

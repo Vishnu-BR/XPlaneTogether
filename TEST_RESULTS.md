@@ -1,5 +1,12 @@
 # Test results
 
+## 2026-12-14 Stock Cirrus Vision SF50 shared cockpit preview
+
+- The macOS ARM64 and Windows x64 plugin, network tester, and protocol test executable compiled. The command and dataref mappings were checked against the installed stock aircraft object, aircraft scripts, and SDK catalogs. Test execution and simulator loading were deferred.
+- Join a parked shared cockpit in the stock Vision SF50. With the host still flying, exercise the guest's batteries, generators, fuel selector, lights, parking brake, flaps, cabin fan, bleed/fresh air, cabin dump, oxygen, and ice protection. Compare the cockpit positions on both computers. Check the mouse-operated gear lever in flight and confirm a guest UP request leaves the gear down on the ground.
+- Use the guest's G1000 PFD and MFD to tune COM/NAV, and use FPL, Direct-To and PROC with the host's menus visible. Verify the host's route and compare the active leg and mode indications in **Vision Jet Route**, including an empty route and a longer route that spans pages. Exercise AP, FD, HDG, NAV, APR, ALT, VNV, VS, FLC, level and yaw damper under the appropriate conditions.
+- Swap the flight-control owner, leave and rejoin, then drop the connection during flight. Check that the guest's original cockpit settings and simulator overrides are restored, and repeat with the other platform hosting.
+
 ## 2026-12-14 Stock 737-800 overhead, MCP and FMC preview
 
 - The macOS ARM64 and Windows x64 plugin, tester, and protocol test executable compiled. The fixed bindings were checked against the installed stock 737 cockpit object, aircraft scripts, and X-Plane SDK catalogs. Simulator runs and test execution were deferred.

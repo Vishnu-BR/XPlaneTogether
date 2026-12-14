@@ -19,6 +19,8 @@ std::optional<std::size_t> snapshotSlot(protocol::MessageKind kind) {
     case Kind::B738OverheadSnapshot: return 3;
     case Kind::B738Cdu1Snapshot: return 4;
     case Kind::B738Cdu2Snapshot: return 5;
+    case Kind::Sf50SystemsSnapshot: return 6;
+    case Kind::Sf50RouteSnapshot: return 7;
     default: return std::nullopt;
   }
 }
@@ -30,7 +32,8 @@ std::optional<Channel> forCockpitKind(protocol::MessageKind kind) {
     case Kind::SessionControl: return Channel::Session;
     case Kind::CockpitCommand:
     case Kind::B738LeverRequest:
-    case Kind::B738SystemsInput: return Channel::CockpitCommands;
+    case Kind::B738SystemsInput:
+    case Kind::Sf50Input: return Channel::CockpitCommands;
     case Kind::FlightControls: return Channel::FlightControls;
     case Kind::StateSnapshot: return Channel::Snapshots;
     default: return std::nullopt;
@@ -183,7 +186,8 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
           if (!pendingCommand) break;
           const auto kind = pendingCommand->packet.kind;
           const auto expiresAfter = kind == protocol::MessageKind::B738LeverRequest ||
-                                    kind == protocol::MessageKind::B738SystemsInput ? 500ms : 3s;
+                                    kind == protocol::MessageKind::B738SystemsInput ||
+                                    kind == protocol::MessageKind::Sf50Input ? 500ms : 3s;
           if (now - pendingCommand->receivedAt <= expiresAfter &&
               !sendCockpitPacket(*pendingCommand, *forCockpitKind(pendingCommand->packet.kind))) break;
           pendingCommand.reset();

@@ -3,6 +3,7 @@
 #include "protocol/B738AvionicsWire.hpp"
 #include "protocol/CockpitWire.hpp"
 #include "protocol/Packet.hpp"
+#include "protocol/Sf50Wire.hpp"
 #include "protocol/StateCodec.hpp"
 #include "session/B738LeverSync.hpp"
 #include "session/CockpitLink.hpp"
@@ -13,6 +14,50 @@ using namespace std::chrono_literals;
 using namespace xpt::protocol;
 using xpt::session::CockpitLink;
 using xpt::session::CockpitPhase;
+
+TEST_CASE("Vision Jet inputs enforce the fixed system and G1000 command sets") {
+  REQUIRE(decodeSf50Input(encodeSf50Input({0, static_cast<std::uint8_t>(Sf50Panel::GearDown)})));
+  REQUIRE(decodeSf50Input(encodeSf50Input({1, 0})));
+  REQUIRE(decodeSf50Input(encodeSf50Input({2, static_cast<std::uint8_t>(kSf50GpsKeys.size() - 1)})));
+  REQUIRE(!decodeSf50Input(encodeSf50Input({0, static_cast<std::uint8_t>(Sf50Panel::Count)})));
+  REQUIRE(!decodeSf50Input(encodeSf50Input({2, static_cast<std::uint8_t>(kSf50GpsKeys.size())})));
+  REQUIRE(!decodeSf50Input(encodeSf50Input({3, 0})));
+
+  Sf50Systems systems;
+  systems.positions[static_cast<std::size_t>(Sf50Switch::Fan)] = 2;
+  systems.modes = 2;
+  auto encoded = encodeSf50Systems(systems);
+  const auto decoded = decodeSf50Systems(encoded);
+  REQUIRE(decoded);
+  REQUIRE(decoded->positions == systems.positions);
+  REQUIRE(decoded->modes == systems.modes);
+  encoded.back() = std::byte{3};
+  REQUIRE(!decodeSf50Systems(encoded));
+}
+
+TEST_CASE("Vision Jet active route snapshot has a bounded window and safe display text") {
+  Sf50Route route;
+  route.total = 100;
+  route.first = 50;
+  route.active = 60;
+  route.legs.resize(kSf50RouteLegs);
+  route.legs[10] = {{'K', 'P', 'D', 'X', ' ', ' ', ' ', ' '}, 3450};
+  auto payload = encodeSf50Route(route);
+  REQUIRE(encodePacket(cockpitPacket(MessageKind::Sf50RouteSnapshot, 50, 1, payload)).size() <= 544);
+  auto decoded = decodeSf50Route(payload);
+  REQUIRE(decoded);
+  REQUIRE(decoded->total == 100);
+  REQUIRE(decoded->first == 50);
+  REQUIRE(decoded->active == 60);
+  REQUIRE(decoded->legs[10].ident == route.legs[10].ident);
+  REQUIRE(decoded->legs[10].feet == 3450);
+  payload[2] = std::byte{99};
+  REQUIRE(!decodeSf50Route(payload));
+  payload[2] = std::byte{60};
+  payload[3] = std::byte{1};
+  REQUIRE(!decodeSf50Route(payload));
+  REQUIRE(decodeSf50Route(encodeSf50Route(Sf50Route{})));
+}
 
 TEST_CASE("737 systems requests require a valid fixed control and position") {
   const auto button = static_cast<std::uint8_t>(B738Button::ApuDown);

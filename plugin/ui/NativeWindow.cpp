@@ -18,6 +18,7 @@ constexpr std::array<Button, static_cast<std::size_t>(Action::Count)> buttons{{
     {190, 211, 160, "Host emergency reclaim"},
     {360, 211, 150, "Decline controls"},
     {360, 63, 150, "Shared 737 FMC / MCP"},
+    {360, 63, 150, "Vision Jet Route"},
 }};
 constexpr int kButtonHeight = 29;
 }
@@ -75,6 +76,7 @@ void NativeWindow::draw(XPLMWindowID window, void* refcon) {
   XPLMDrawString(heading, left + 20, top - 157, "Shared Cockpit", nullptr, xplmFont_Proportional);
   for (std::size_t i = 0; i < buttons.size(); ++i) {
     const auto& button = buttons[i];
+    if (i >= static_cast<std::size_t>(Action::B738Fmc) && !self.enabled_[i]) continue;
     const int x = left + button.x;
     const int y = top - button.y;
     XPLMDrawTranslucentDarkBox(x, y, x + button.width, y - kButtonHeight);

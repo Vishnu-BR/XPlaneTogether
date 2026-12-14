@@ -29,6 +29,9 @@ enum class MessageKind : std::uint8_t {
   B738OverheadSnapshot = 14,
   B738Cdu1Snapshot = 15,
   B738Cdu2Snapshot = 16,
+  Sf50Input = 17,
+  Sf50SystemsSnapshot = 18,
+  Sf50RouteSnapshot = 19,
 };
 
 struct Packet {

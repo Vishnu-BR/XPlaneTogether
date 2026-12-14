@@ -10,6 +10,7 @@
 
 namespace xpt::aircraft {
 inline constexpr std::string_view kStockB738Airframe = "Aircraft/Laminar Research/Boeing 737-800/b738.acf";
+inline constexpr std::string_view kStockSf50Airframe = "Aircraft/Laminar Research/Cirrus Vision SF50/CirrusSF50.acf";
 
 struct AircraftProfile {
   std::string id;

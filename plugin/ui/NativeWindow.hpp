@@ -9,7 +9,8 @@
 
 namespace xpt::ui {
 enum class Action {
-  Create, Copy, Join, Apply, Disconnect, Invite, Accept, Leave, Transfer, Reclaim, DeclineTransfer, B738Fmc, Count
+  Create, Copy, Join, Apply, Disconnect, Invite, Accept, Leave, Transfer, Reclaim, DeclineTransfer,
+  B738Fmc, Sf50Route, Count
 };
 using ActionsEnabled = std::array<bool, static_cast<std::size_t>(Action::Count)>;
 
