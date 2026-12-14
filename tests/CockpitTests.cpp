@@ -1,6 +1,8 @@
 #include "Test.hpp"
 
+#include "protocol/B738AvionicsWire.hpp"
 #include "protocol/CockpitWire.hpp"
+#include "protocol/Packet.hpp"
 #include "protocol/StateCodec.hpp"
 #include "session/B738LeverSync.hpp"
 #include "session/CockpitLink.hpp"
@@ -11,6 +13,61 @@ using namespace std::chrono_literals;
 using namespace xpt::protocol;
 using xpt::session::CockpitLink;
 using xpt::session::CockpitPhase;
+
+TEST_CASE("737 systems requests require a valid fixed control and position") {
+  const auto button = static_cast<std::uint8_t>(B738Button::ApuDown);
+  REQUIRE(decodeB738SystemsInput(encodeB738SystemsInput({B738InputKind::Button, button, 0})));
+  REQUIRE(!decodeB738SystemsInput(encodeB738SystemsInput({B738InputKind::Button, button, 1})));
+  REQUIRE(!decodeB738SystemsInput(encodeB738SystemsInput(
+      {B738InputKind::Button, static_cast<std::uint8_t>(B738Button::Count), 0})));
+  REQUIRE(decodeB738SystemsInput(encodeB738SystemsInput({B738InputKind::ReleaseApu, 0, 0})));
+  REQUIRE(!decodeB738SystemsInput(encodeB738SystemsInput({B738InputKind::ReleaseApu, 1, 0})));
+  REQUIRE(decodeB738SystemsInput(encodeB738SystemsInput({B738InputKind::FuelPump, 2, 1})));
+  REQUIRE(!decodeB738SystemsInput(encodeB738SystemsInput({B738InputKind::FuelPump, 3, 1})));
+  REQUIRE(!decodeB738SystemsInput(encodeB738SystemsInput({B738InputKind::FuelPump, 2, 2})));
+  REQUIRE(decodeB738SystemsInput(encodeB738SystemsInput({B738InputKind::CduKey, 0, 1})));
+  REQUIRE(!decodeB738SystemsInput(encodeB738SystemsInput({B738InputKind::CduKey, 0, 2})));
+  REQUIRE(!decodeB738SystemsInput(encodeB738SystemsInput(
+      {B738InputKind::CduKey, static_cast<std::uint8_t>(kB738CduKeys.size()), 0})));
+}
+
+TEST_CASE("737 overhead and both CDU snapshots fit a bounded cockpit packet") {
+  B738OverheadSnapshot overhead;
+  overhead.switches[static_cast<std::size_t>(B738Switch::PackRight)] = 2;
+  overhead.mcpLights = 1u << (kB738McpLabels.size() - 1);
+  auto body = encodeB738Overhead(overhead);
+  const auto state = decodeB738Overhead(body);
+  REQUIRE(state);
+  REQUIRE(state->switches == overhead.switches);
+  REQUIRE(state->mcpLights == overhead.mcpLights);
+  body.front() = std::byte{2};
+  REQUIRE(!decodeB738Overhead(body));
+  body = encodeB738Overhead(overhead);
+  body[kB738SwitchCount] |= std::byte{0x80};
+  REQUIRE(!decodeB738Overhead(body));
+
+  B738CduScreen screen;
+  for (auto& row : screen.rows) row.fill(' ');
+  screen.rows.back().back() = 'Z';
+  screen.execute = true;
+  auto text = encodeB738Cdu(screen);
+  for (const auto kind : {MessageKind::B738Cdu1Snapshot, MessageKind::B738Cdu2Snapshot}) {
+    const auto packet = cockpitPacket(kind, 50, 1, text);
+    const auto wire = encodePacket(packet);
+    REQUIRE(wire.size() <= 544);
+    const auto decoded = decodePacket(wire);
+    REQUIRE(decoded);
+    REQUIRE(decoded->kind == kind);
+    const auto cdu = decodeB738Cdu(std::span<const std::byte>(decoded->payload).subspan(4));
+    REQUIRE(cdu);
+    REQUIRE(cdu->execute);
+    REQUIRE(cdu->rows == screen.rows);
+  }
+  text.back() = std::byte{0};
+  REQUIRE(!decodeB738Cdu(text));
+  text.pop_back();
+  REQUIRE(!decodeB738Cdu(text));
+}
 
 TEST_CASE("cockpit command packets carry only recognized switch and avionics actions") {
   for (auto command : {CockpitCommand::FlapsDown, CockpitCommand::Com1FineUp833, CockpitCommand::Nav2CoarseDown,

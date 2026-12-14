@@ -51,11 +51,16 @@ void SharedFlight::refreshAircraftBindings(Link::Time now) {
   if (!simulator_.loadB738Profile()) return;
   for (const auto& binding : simulator_.b738()->bindings())
     XPLMRegisterCommandHandler(binding.second, commandHandler, 1, this);
+  for (const auto& binding : simulator_.b738()->avionics().bindings())
+    XPLMRegisterCommandHandler(binding.first, b738CommandHandler, 1, this);
   refreshAircraftBindings_ = false;
 }
 
 void SharedFlight::releaseAircraftBindings() {
-  if (const auto& profile = simulator_.b738()) {
+  if (auto& profile = simulator_.b738()) {
+    profile->avionics().releaseApu();
+    for (const auto& binding : profile->avionics().bindings())
+      XPLMUnregisterCommandHandler(binding.first, b738CommandHandler, 1, this);
     for (const auto& binding : profile->bindings())
       XPLMUnregisterCommandHandler(binding.second, commandHandler, 1, this);
     simulator_.unloadB738Profile();
@@ -70,6 +75,10 @@ void SharedFlight::refreshLeverEpoch() {
   b738LeverSync_ = {};
   pendingB738LeverInput_.reset();
   processedB738LeverRequest_ = 0;
+  if (auto& profile = simulator_.b738()) profile->avionics().releaseApu();
+  b738LastFuel_.reset();
+  b738FuelRequests_ = {};
+  b738MouseWasDown_ = false;
 }
 
 void SharedFlight::queueLeverInput(const protocol::B738LeverInput& input) {
@@ -85,6 +94,54 @@ void SharedFlight::queueLeverInput(const protocol::B738LeverInput& input) {
   }
   pending.changed |= input.changed;
   pending.request = input.request;
+}
+
+bool SharedFlight::sendB738Input(const protocol::B738SystemsInput& input) {
+  if (link_.phase() != Phase::Guest || !b738Fmc_.mcpLights) return false;
+  const auto payload = protocol::encodeB738SystemsInput(input);
+  return transport_.sendCockpit(protocol::cockpitPacket(Kind::B738SystemsInput, link_.id(), link_.epoch(), payload),
+                                generation_);
+}
+
+void SharedFlight::b738CduKey(std::size_t unit, std::size_t key) {
+  const auto& profile = simulator_.b738();
+  if (!profile || unit >= b738Fmc_.screens.size() || !b738Fmc_.screens[unit] || !profile->avionics().cduKey(unit, key))
+    return;
+  sendB738Input({protocol::B738InputKind::CduKey, static_cast<std::uint8_t>(key), static_cast<std::uint8_t>(unit)});
+}
+
+void SharedFlight::observeB738Fuel(Link::Time now) {
+  const auto& profile = simulator_.b738();
+  if (!profile || link_.phase() != Phase::Guest || !b738Fmc_.mcpLights) return;
+  const auto pumps = profile->avionics().fuelPumps();
+  const bool mouseDown = profile->mouseDragActive();
+  for (std::size_t i = 0; i < pumps.size(); ++i) {
+    auto& request = b738FuelRequests_[i];
+    if (request && now >= request->expires) request.reset();
+    // Stock fuel-pump manipulators write the array directly. Only treat a local cockpit click as input.
+    if (b738LastFuel_ && (mouseDown || b738MouseWasDown_) && pumps[i] <= 1 && pumps[i] != (*b738LastFuel_)[i])
+      request = FuelRequest{pumps[i], now + 750ms, false};
+    if (request && !request->sent)
+      request->sent = sendB738Input({protocol::B738InputKind::FuelPump, static_cast<std::uint8_t>(i), request->value});
+  }
+  b738MouseWasDown_ = mouseDown;
+  b738LastFuel_ = pumps;
+}
+
+void SharedFlight::receiveB738Overhead(const protocol::B738OverheadSnapshot& overhead, Link::Time now) {
+  const auto& profile = simulator_.b738();
+  if (!profile) return;
+  std::uint8_t pending{};
+  for (std::size_t i = 0; i < b738FuelRequests_.size(); ++i) {
+    auto& request = b738FuelRequests_[i];
+    if (!request) continue;
+    const auto target = overhead.switches[static_cast<std::size_t>(protocol::B738Switch::FuelPumpLeft) + i];
+    if (now >= request->expires || (request->sent && target == request->value)) request.reset();
+    else pending |= static_cast<std::uint8_t>(1u << i);
+  }
+  simulator_.mirrorB738Overhead(overhead, pending);
+  b738LastFuel_ = profile->avionics().fuelPumps();
+  b738Fmc_.mcpLights = overhead.mcpLights;
 }
 
 bool SharedFlight::readyToJoin() const {
@@ -293,6 +350,23 @@ void SharedFlight::handle(network::TimedCockpitPacket message, Link::Time now) {
              simulator_.b738() && now - message.receivedAt <= 500ms) {
     refreshLeverEpoch();
     if (const auto input = protocol::decodeB738LeverInput(body)) queueLeverInput(*input);
+  } else if (packet.kind == Kind::B738OverheadSnapshot && link_.phase() == Phase::Guest &&
+             now - message.receivedAt <= 500ms) {
+    refreshLeverEpoch();
+    if (const auto overhead = protocol::decodeB738Overhead(body)) receiveB738Overhead(*overhead, now);
+  } else if ((packet.kind == Kind::B738Cdu1Snapshot || packet.kind == Kind::B738Cdu2Snapshot) &&
+             link_.phase() == Phase::Guest && simulator_.b738() && now - message.receivedAt <= 500ms) {
+    if (auto screen = protocol::decodeB738Cdu(body))
+      b738Fmc_.screens[packet.kind == Kind::B738Cdu1Snapshot ? 0 : 1] = std::move(screen);
+  } else if (packet.kind == Kind::B738SystemsInput && link_.phase() == Phase::Host && simulator_.b738() &&
+             now - message.receivedAt <= 500ms) {
+    refreshLeverEpoch();
+    if (const auto input = protocol::decodeB738SystemsInput(body)) {
+      auto& avionics = simulator_.b738()->avionics();
+      if (input->kind == protocol::B738InputKind::ReleaseApu) avionics.releaseApu();
+      else if (now + 450ms >= nextCommand_ && avionics.applyInput(*input, now))
+        nextCommand_ = std::max(now, nextCommand_) + 50ms;
+    }
   } else if (packet.kind == Kind::FlightControls && now - message.receivedAt <= 250ms &&
              link_.acceptsRemoteControls(id, packet.ownershipEpoch)) {
     if (auto controls = protocol::decodeFlightControls(body)) {
@@ -322,6 +396,8 @@ void SharedFlight::update(const network::SessionView& session,
   updateMatch(now);
   if (!connected_) return;
   refreshLeverEpoch();
+  observeB738Fuel(now);
+  if (auto& profile = simulator_.b738()) profile->avionics().tick(now);
   if (const auto& profile = simulator_.b738(); profile && link_.phase() == Phase::Guest && b738LeverSync_.state()) {
     if (const auto positions = profile->levers()) b738LeverSync_.observe(*positions, profile->mouseDragActive(), now);
   }
@@ -358,6 +434,9 @@ void SharedFlight::update(const network::SessionView& session,
     const auto payload = protocol::encodeCockpitSystems(simulator_.captureSystems());
     transport_.sendCockpit(protocol::cockpitPacket(Kind::SystemsSnapshot, link_.id(), link_.epoch(), payload), generation_);
     if (const auto& profile = simulator_.b738()) {
+      const auto overhead = protocol::encodeB738Overhead(profile->avionics().overhead());
+      transport_.sendCockpit(protocol::cockpitPacket(Kind::B738OverheadSnapshot, link_.id(), link_.epoch(), overhead),
+                             generation_);
       if (const auto panel = profile->capture()) {
         const auto panelPayload = protocol::encodeB738Panel(*panel);
         transport_.sendCockpit(protocol::cockpitPacket(Kind::B738PanelSnapshot, link_.id(), link_.epoch(), panelPayload),
@@ -367,6 +446,16 @@ void SharedFlight::update(const network::SessionView& session,
         const auto levers = protocol::encodeB738LeverState({*positions, processedB738LeverRequest_});
         transport_.sendCockpit(protocol::cockpitPacket(Kind::B738LeverSnapshot, link_.id(), link_.epoch(), levers),
                                generation_);
+      }
+    }
+  }
+  if (const auto& profile = simulator_.b738(); profile && link_.phase() == Phase::Host && now >= nextCdu_) {
+    nextCdu_ = now + 150ms;
+    for (std::size_t unit = 0; unit < 2; ++unit) {
+      if (const auto screen = profile->avionics().cdu(unit)) {
+        const auto payload = protocol::encodeB738Cdu(*screen);
+        const auto kind = unit == 0 ? Kind::B738Cdu1Snapshot : Kind::B738Cdu2Snapshot;
+        transport_.sendCockpit(protocol::cockpitPacket(kind, link_.id(), link_.epoch(), payload), generation_);
       }
     }
   }
@@ -419,6 +508,24 @@ int SharedFlight::commandHandler(XPLMCommandRef command, XPLMCommandPhase phase,
   return 0;
 }
 
+int SharedFlight::b738CommandHandler(XPLMCommandRef command, XPLMCommandPhase phase, void* refcon) {
+  auto& self = *static_cast<SharedFlight*>(refcon);
+  if (self.link_.phase() != Phase::Guest || !self.b738Fmc_.mcpLights) return 1;
+  const auto& profile = self.simulator_.b738();
+  if (!profile || profile->avionics().mirroring()) return 1;
+  const auto& bindings = profile->avionics().bindings();
+  const auto binding = std::find_if(bindings.begin(), bindings.end(), [command](const auto& entry) {
+    return entry.first == command;
+  });
+  if (binding == bindings.end()) return 1;
+  const auto& input = binding->second;
+  if (phase == xplm_CommandBegin) self.sendB738Input(input);
+  else if (phase == xplm_CommandEnd && input.kind == protocol::B738InputKind::Button &&
+           input.index == static_cast<std::uint8_t>(protocol::B738Button::ApuDown))
+    self.sendB738Input({protocol::B738InputKind::ReleaseApu, 0, 0});
+  return 0;
+}
+
 void SharedFlight::recover(bool restorePose) {
   simulator_.restore(restorePose && !match_);
   if (match_) {
@@ -432,6 +539,11 @@ void SharedFlight::recover(bool restorePose) {
   pendingB738LeverInput_.reset();
   b738LeverEpoch_ = 0;
   processedB738LeverRequest_ = 0;
+  b738LastFuel_.reset();
+  b738FuelRequests_ = {};
+  b738MouseWasDown_ = false;
+  b738Fmc_ = {};
+  nextCdu_ = {};
   nextCommand_ = {};
   pose_ = sync::AircraftInterpolator{65ms};
 }

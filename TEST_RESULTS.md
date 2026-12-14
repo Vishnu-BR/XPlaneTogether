@@ -1,5 +1,12 @@
 # Test results
 
+## 2026-12-14 Stock 737-800 overhead, MCP and FMC preview
+
+- The macOS ARM64 and Windows x64 plugin, tester, and protocol test executable compiled. The fixed bindings were checked against the installed stock 737 cockpit object, aircraft scripts, and X-Plane SDK catalogs. Simulator runs and test execution were deferred.
+- In two stock Laminar 737-800s, start shared cockpit parked. With the host flying, use the guest's standby battery, generators, ground power, APU selector, fuel pumps and crossfeed. Verify the host's stock interlocks and the returned switch state. Release the APU start selector, then repeat while disconnecting during a hold to check spring return and cleanup.
+- Repeat for the four hydraulic pumps, engine and APU bleed, left and right pack detents, isolation, recirculation, and wing, engine, window and probe heat. Check actions from both roles and under both flight-control owners. Toggle a guest fuel pump twice before the next host update to check that the final selection wins.
+- Verify guest MCP mode presses against the host's MCP with the relevant flight prerequisites in place. Open **Shared 737 FMC / MCP** on the guest and compare both CDU views and EXEC with the host. Enter a route modification using the guest window and the stock 3-D keypad, then execute it and verify the host's route. On leave, confirm original supported overhead settings and separate traffic return.
+
 ## 2026-12-14 Stock 737-800 mouse lever development build
 
 - Built the macOS ARM64 and Windows x64 plugin and network tester. Compiled the new protocol and lever synchronization cases. Simulator and test execution were deferred.

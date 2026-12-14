@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocol/CockpitWire.hpp"
+#include "shared_cockpit/B738Avionics.hpp"
 
 #include <XPLMDataAccess.h>
 #include <XPLMUtilities.h>
@@ -19,6 +20,8 @@ class B738Cockpit {
   [[nodiscard]] std::optional<protocol::B738LeverPositions> levers() const;
   [[nodiscard]] bool mouseDragActive() const;
   [[nodiscard]] bool applying() const { return applying_; }
+  [[nodiscard]] B738Avionics& avionics() { return avionics_; }
+  [[nodiscard]] const B738Avionics& avionics() const { return avionics_; }
   [[nodiscard]] std::optional<protocol::CockpitCommand> commandFor(XPLMCommandRef ref) const;
   bool applyCommand(protocol::CockpitCommand id) const;
   void apply(const protocol::B738PanelSnapshot& panel, bool mirrorSpeedbrake = true);
@@ -37,6 +40,7 @@ class B738Cockpit {
   XPLMDataRef flaps_{}, gearRequest_{}, gearAnimation_{}, externalView_{};
   std::array<XPLMCommandRef, 3> gearCommands_{};
   std::vector<Binding> commands_;
+  B738Avionics avionics_;
   bool applying_{};
 };
 }

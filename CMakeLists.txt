@@ -32,6 +32,7 @@ add_library(xpt_core STATIC
   plugin/protocol/src/Packet.cpp
   plugin/protocol/src/StateCodec.cpp
   plugin/protocol/src/CockpitWire.cpp
+  plugin/protocol/src/B738AvionicsWire.cpp
   plugin/session/src/ControlOwnership.cpp
   plugin/session/src/CockpitLink.cpp
   plugin/session/src/B738LeverSync.cpp
@@ -103,8 +104,10 @@ if(XPT_BUILD_PLUGIN)
     plugin/multiplayer/RemoteAircraft.cpp
     plugin/shared_cockpit/XPlaneDatarefs.cpp
     plugin/shared_cockpit/B738Cockpit.cpp
+    plugin/shared_cockpit/B738Avionics.cpp
     plugin/shared_cockpit/SimulatorCockpit.cpp
     plugin/ui/NativeWindow.cpp
+    plugin/ui/B738FmcWindow.cpp
   )
   target_include_directories(XPlaneTogether PRIVATE
     plugin

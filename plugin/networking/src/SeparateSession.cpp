@@ -10,17 +10,29 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
+std::optional<std::size_t> snapshotSlot(protocol::MessageKind kind) {
+  using Kind = protocol::MessageKind;
+  switch (kind) {
+    case Kind::SystemsSnapshot: return 0;
+    case Kind::B738PanelSnapshot: return 1;
+    case Kind::B738LeverSnapshot: return 2;
+    case Kind::B738OverheadSnapshot: return 3;
+    case Kind::B738Cdu1Snapshot: return 4;
+    case Kind::B738Cdu2Snapshot: return 5;
+    default: return std::nullopt;
+  }
+}
+
 std::optional<Channel> forCockpitKind(protocol::MessageKind kind) {
+  if (snapshotSlot(kind)) return Channel::Snapshots;
   using Kind = protocol::MessageKind;
   switch (kind) {
     case Kind::SessionControl: return Channel::Session;
     case Kind::CockpitCommand:
-    case Kind::B738LeverRequest: return Channel::CockpitCommands;
+    case Kind::B738LeverRequest:
+    case Kind::B738SystemsInput: return Channel::CockpitCommands;
     case Kind::FlightControls: return Channel::FlightControls;
-    case Kind::StateSnapshot:
-    case Kind::SystemsSnapshot:
-    case Kind::B738PanelSnapshot:
-    case Kind::B738LeverSnapshot: return Channel::Snapshots;
+    case Kind::StateSnapshot: return Channel::Snapshots;
     default: return std::nullopt;
   }
 }
@@ -51,9 +63,7 @@ bool SeparateSession::sendCockpit(protocol::Packet packet, std::uint32_t generat
   if (!channel || packet.payload.empty() || packet.payload.size() > 512) return false;
   TimedCockpitPacket timed{std::move(packet), Clock::now(), generation};
   if (*channel == Channel::FlightControls) return controlsOut_.pushLatest(std::move(timed));
-  if (timed.packet.kind == protocol::MessageKind::SystemsSnapshot) return systemsOut_.pushLatest(std::move(timed));
-  if (timed.packet.kind == protocol::MessageKind::B738PanelSnapshot) return panelOut_.pushLatest(std::move(timed));
-  if (timed.packet.kind == protocol::MessageKind::B738LeverSnapshot) return leverStateOut_.pushLatest(std::move(timed));
+  if (const auto slot = snapshotSlot(timed.packet.kind)) return snapshotsOut_[*slot].pushLatest(std::move(timed));
   if (*channel == Channel::Snapshots) return stateOut_.pushLatest(std::move(timed));
   return commandsOut_.tryPush(std::move(timed));
 }
@@ -61,9 +71,9 @@ bool SeparateSession::sendCockpit(protocol::Packet packet, std::uint32_t generat
 std::optional<TimedCockpitPacket> SeparateSession::receiveCockpit() {
   if (auto command = commandsIn_.tryPop()) return command;
   if (auto state = stateIn_.tryPop()) return state;
-  if (auto systems = systemsIn_.tryPop()) return systems;
-  if (auto panel = panelIn_.tryPop()) return panel;
-  if (auto levers = leverStateIn_.tryPop()) return levers;
+  for (auto& queue : snapshotsIn_) {
+    if (auto snapshot = queue.tryPop()) return snapshot;
+  }
   return controlsIn_.tryPop();
 }
 
@@ -87,10 +97,11 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
     for (auto& tracker : remoteSequence) tracker.reset();
     sequence.fill(0);
     pendingCommand.reset();
-    for (auto* queue : {&commandsOut_, &controlsOut_, &stateOut_, &systemsOut_, &panelOut_, &leverStateOut_,
-                        &commandsIn_, &controlsIn_, &stateIn_, &systemsIn_, &panelIn_, &leverStateIn_}) {
+    for (auto* queue : {&commandsOut_, &controlsOut_, &stateOut_, &commandsIn_, &controlsIn_, &stateIn_}) {
       while (queue->tryPop()) {}
     }
+    for (auto& queue : snapshotsOut_) while (queue.tryPop()) {}
+    for (auto& queue : snapshotsIn_) while (queue.tryPop()) {}
     while (inbound_.tryPop()) {}
     (void)outbound_.tryPop();
   };
@@ -170,7 +181,9 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
         for (int i = 0; i < 8; ++i) {
           if (!pendingCommand) pendingCommand = commandsOut_.tryPop();
           if (!pendingCommand) break;
-          const auto expiresAfter = pendingCommand->packet.kind == protocol::MessageKind::B738LeverRequest ? 500ms : 3s;
+          const auto kind = pendingCommand->packet.kind;
+          const auto expiresAfter = kind == protocol::MessageKind::B738LeverRequest ||
+                                    kind == protocol::MessageKind::B738SystemsInput ? 500ms : 3s;
           if (now - pendingCommand->receivedAt <= expiresAfter &&
               !sendCockpitPacket(*pendingCommand, *forCockpitKind(pendingCommand->packet.kind))) break;
           pendingCommand.reset();
@@ -179,12 +192,10 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
           sendCockpitPacket(*controls, Channel::FlightControls);
         if (auto state = stateOut_.tryPop(); state && now - state->receivedAt <= 250ms)
           sendCockpitPacket(*state, Channel::Snapshots);
-        if (auto systems = systemsOut_.tryPop(); systems && now - systems->receivedAt <= 250ms)
-          sendCockpitPacket(*systems, Channel::Snapshots);
-        if (auto panel = panelOut_.tryPop(); panel && now - panel->receivedAt <= 250ms)
-          sendCockpitPacket(*panel, Channel::Snapshots);
-        if (auto leverState = leverStateOut_.tryPop(); leverState && now - leverState->receivedAt <= 250ms)
-          sendCockpitPacket(*leverState, Channel::Snapshots);
+        for (auto& queue : snapshotsOut_) {
+          if (auto snapshot = queue.tryPop(); snapshot && now - snapshot->receivedAt <= 250ms)
+            sendCockpitPacket(*snapshot, Channel::Snapshots);
+        }
 
         if (const auto aircraft = outbound_.tryPop()) {
           protocol::Packet packet;
@@ -212,9 +223,7 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
           } else if (forCockpitKind(packet->kind) == channel && tracker.accept(packet->sequence)) {
             TimedCockpitPacket timed{std::move(*packet), incoming->receivedAt, current.generation};
             if (channel == Channel::FlightControls) controlsIn_.pushLatest(std::move(timed));
-            else if (timed.packet.kind == protocol::MessageKind::SystemsSnapshot) systemsIn_.pushLatest(std::move(timed));
-            else if (timed.packet.kind == protocol::MessageKind::B738PanelSnapshot) panelIn_.pushLatest(std::move(timed));
-            else if (timed.packet.kind == protocol::MessageKind::B738LeverSnapshot) leverStateIn_.pushLatest(std::move(timed));
+            else if (const auto slot = snapshotSlot(timed.packet.kind)) snapshotsIn_[*slot].pushLatest(std::move(timed));
             else if (channel == Channel::Snapshots) stateIn_.pushLatest(std::move(timed));
             else if (!commandsIn_.tryPush(std::move(timed))) throw std::runtime_error("Cockpit command queue full");
           }

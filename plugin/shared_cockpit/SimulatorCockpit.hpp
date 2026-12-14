@@ -21,6 +21,7 @@ class SimulatorCockpit {
     protocol::CockpitSystems systems;
     std::optional<protocol::B738PanelSnapshot> b738Panel;
     std::optional<protocol::B738LeverPositions> b738Levers;
+    std::optional<protocol::B738OverheadSnapshot> b738Overhead;
   };
 
   SimulatorCockpit();
@@ -39,6 +40,7 @@ class SimulatorCockpit {
   void mirrorSystems(const protocol::CockpitSystems& systems);
   void mirrorB738Panel(const protocol::B738PanelSnapshot& panel);
   void mirrorB738Levers(const protocol::B738LeverPositions& positions, std::uint8_t mask);
+  void mirrorB738Overhead(const protocol::B738OverheadSnapshot& overhead, std::uint8_t pendingFuel);
   bool applyControls(const protocol::FlightControls& controls, float blend);
   void returnControls();
   void restore(bool restorePose);
@@ -46,6 +48,7 @@ class SimulatorCockpit {
   [[nodiscard]] bool remotePilot() const { return input_.active(); }
   [[nodiscard]] const std::vector<CommandBinding>& bindings() const { return commands_; }
   [[nodiscard]] const std::optional<B738Cockpit>& b738() const { return b738_; }
+  [[nodiscard]] std::optional<B738Cockpit>& b738() { return b738_; }
   bool loadB738Profile();
   void unloadB738Profile();
   [[nodiscard]] std::optional<protocol::CockpitCommand> guestCommand(XPLMCommandRef ref) const;
@@ -72,6 +75,7 @@ class SimulatorCockpit {
   bool systemsMirrored_{};
   bool b738Mirrored_{};
   bool b738LeversMirrored_{};
+  bool b738OverheadMirrored_{};
   protocol::FlightControls startControls_;
 };
 }

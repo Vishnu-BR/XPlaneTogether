@@ -8,7 +8,9 @@
 #include <vector>
 
 namespace xpt::ui {
-enum class Action { Create, Copy, Join, Apply, Disconnect, Invite, Accept, Leave, Transfer, Reclaim, DeclineTransfer, Count };
+enum class Action {
+  Create, Copy, Join, Apply, Disconnect, Invite, Accept, Leave, Transfer, Reclaim, DeclineTransfer, B738Fmc, Count
+};
 using ActionsEnabled = std::array<bool, static_cast<std::size_t>(Action::Count)>;
 
 class NativeWindow {
