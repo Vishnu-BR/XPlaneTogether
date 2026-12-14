@@ -47,6 +47,7 @@ std::uint32_t cockpitId(std::span<const std::byte> payload);
 Packet cockpitPacket(MessageKind kind, std::uint32_t id, std::uint32_t epoch, std::span<const std::byte> body);
 Packet encodeCockpitSignal(const CockpitSignal& signal);
 std::optional<CockpitSignal> decodeCockpitSignal(const Packet& packet);
+std::optional<CockpitCommand> decodeCockpitCommand(std::span<const std::byte> body);
 std::vector<std::byte> encodeCockpitSnapshot(const CockpitSnapshot& snapshot);
 std::optional<CockpitSnapshot> decodeCockpitSnapshot(std::span<const std::byte> body);
 std::vector<std::byte> encodeCockpitSystems(const CockpitSystems& systems);

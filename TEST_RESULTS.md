@@ -1,5 +1,12 @@
 # Test results
 
+## 2026-12-14 C172 copilot radio and transponder controls
+
+- The macOS ARM64 and Windows x64 builds completed and the macOS core suite passed 24/24 cases.
+- In the live stock steam-gauge C172 on macOS with a local fixture peer, the monitoring guest tuned COM1 and NAV2, entered transponder code 4625 in one burst, and selected standby. The host aircraft applied the commands with its joystick override still clear.
+- In the other simulator role, the guest's stock GNS knob commands selected COM1 and NAV2 based on the guest's local tuning focus. The host fixture received the commands in order, and corrected radio and transponder values appeared in the guest's simulator. Leaving restored the guest's previous settings and Separate Aircraft traffic.
+- Windows execution, two-simulator cockpit operation, the GPS navigation pages, and aircraft-specific avionics remain pending.
+
 ## 2026-12-14 Stock aircraft matching preview
 
 - Built for macOS ARM64 and Windows x64. The macOS core suite passed 23/23 cases. Matching tests cover stock path resolution, missing files, unsafe paths, the cold and parked requirement, and the bounded load deadline.

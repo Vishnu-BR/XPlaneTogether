@@ -3,30 +3,48 @@
 
 import argparse
 import base64
+import json
 import urllib.error
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from smoke_xplane_macos import FlightPeer, Simulator, clipboard, copy_code, eventually, put
 
 
 STEAM_GAUGE_C172 = "Aircraft/Laminar Research/Cessna 172 SP/Cessna_172SP.acf"
+COM1_STANDBY = "sim/cockpit2/radios/actuators/com1_standby_frequency_hz_833"
+NAV2_STANDBY = "sim/cockpit2/radios/actuators/nav2_standby_frequency_hz"
+TRANSPONDER_CODE = "sim/cockpit2/radios/actuators/transponder_code"
+TRANSPONDER_MODE = "sim/cockpit2/radios/actuators/transponder_mode"
 
 
 class CockpitSimulator(Simulator):
-    def dataref(self, name):
+    def dataref_id(self, name):
         query = urllib.parse.urlencode({"filter[name]": name})
         dataref, = self.api(f"/datarefs?{query}")["data"]
-        return self.api(f"/datarefs/{dataref['id']}/value")["data"]
+        return dataref["id"]
+
+    def dataref(self, name):
+        return self.api(f"/datarefs/{self.dataref_id(name)}/value")["data"]
+
+    def set_dataref(self, name, value):
+        request = urllib.request.Request(f"{self.root}/datarefs/{self.dataref_id(name)}/value",
+                                         data=json.dumps({"data": value}).encode(),
+                                         headers={"Content-Type": "application/json"}, method="PATCH")
+        with urllib.request.urlopen(request, timeout=8):
+            pass
 
     def airframe(self):
         value = self.dataref("sim/aircraft/view/acf_relative_path")
         return base64.b64decode(value).rstrip(b"\0").decode().replace("\\", "/")
 
 
-def verify_host(simulator, peer, systems):
+def verify_host(simulator, peer, systems, avionics):
     pitot = "sim/cockpit2/ice/ice_pitot_heat_on_pilot"
     original_pitot = simulator.dataref(pitot) if systems else None
+    if avionics:
+        original = {ref: simulator.dataref(ref) for ref in (COM1_STANDBY, NAV2_STANDBY, TRANSPONDER_CODE, TRANSPONDER_MODE)}
     simulator.command("cockpit_invite")
     peer.expect("COCKPIT_FIXTURE_ACTIVE", 14)
     if systems:
@@ -35,6 +53,19 @@ def verify_host(simulator, peer, systems):
         simulator.activate("sim/ice/pitot_heat0_tog")
         eventually(lambda: simulator.dataref(pitot) == original_pitot, 8, "host pitot switch restored")
         print("PASS X-Plane host: sent extended systems and executed the guest's pitot switch command", flush=True)
+    if avionics:
+        try:
+            eventually(lambda: simulator.dataref(COM1_STANDBY) != original[COM1_STANDBY]
+                       and simulator.dataref(NAV2_STANDBY) != original[NAV2_STANDBY]
+                       and simulator.dataref(TRANSPONDER_CODE) == 4625 and simulator.dataref(TRANSPONDER_MODE) == 1,
+                       8, "guest standby tuning and full transponder keypad entry to reach the host")
+            if simulator.dataref("sim/operation/override/override_joystick") != 0:
+                raise RuntimeError("Guest avionics changed flight-control ownership")
+            print("PASS X-Plane host: monitoring guest tuned COM1 and NAV2 and set transponder code 4625 in standby",
+                  flush=True)
+        finally:
+            for ref, value in original.items():
+                simulator.set_dataref(ref, value)
     simulator.command("cockpit_controls")
     peer.expect("COCKPIT_FIXTURE_CONTROLS", 10)
     overrides = ("sim/operation/override/override_joystick",
@@ -52,7 +83,7 @@ def verify_host(simulator, peer, systems):
     print("PASS X-Plane host: guest pitch drove host, emergency reclaim and peer loss released controls", flush=True)
 
 
-def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraft):
+def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraft, avionics):
     peer.expect("COCKPIT_FIXTURE_INVITED", 10)
     path = "sim/operation/override/override_planepath"
     latitude = "sim/flightmodel/position/latitude"
@@ -65,13 +96,15 @@ def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraf
     if match_aircraft and original_airframe == STEAM_GAUGE_C172:
         raise RuntimeError("Start in another stock C172 variant, such as the G1000, for this scenario")
     settings = {
-        "sim/cockpit2/radios/actuators/com1_standby_frequency_hz_833": 122800,
+        COM1_STANDBY: 122800,
         "sim/cockpit2/autopilot/heading_dial_deg_mag_pilot": 88,
         "sim/cockpit2/autopilot/altitude_dial_ft": 4200,
         "sim/cockpit2/gauges/actuators/barometer_setting_in_hg_pilot": 30.14,
         "sim/cockpit2/ice/ice_pitot_heat_on_pilot": 1,
-        "sim/cockpit2/radios/actuators/transponder_mode": 3,
+        TRANSPONDER_MODE: 3,
     }
+    if avionics:
+        settings.update({NAV2_STANDBY: 11520, TRANSPONDER_CODE: 1200})
     original_settings = {ref: simulator.dataref(ref) for ref in settings} if systems else {}
 
     def read_settings(values):
@@ -87,6 +120,28 @@ def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraf
                8, "guest aircraft and COM1 to follow the host")
     if systems:
         eventually(lambda: read_settings(settings), 8, "standby radio, AP targets, barometer, pitot and transponder to mirror")
+    if avionics:
+        focus = "sim/cockpit/g430/g430_nav_com_sel"
+        original_focus = simulator.dataref(focus)
+        try:
+            if original_focus[0] != 0:
+                simulator.activate("sim/GPS/g430n1_nav_com_tog")
+            if original_focus[1] != 1:
+                simulator.activate("sim/GPS/g430n2_nav_com_tog")
+            eventually(lambda: simulator.dataref(focus) == [0, 1], 8, "local GNS tuning selections")
+            simulator.activate("sim/GPS/g430n1_fine_up")
+            simulator.activate("sim/GPS/g430n2_fine_up")
+            for command in ("standby", "CLR", "digit_4", "digit_6", "digit_2", "digit_5"):
+                simulator.activate(f"sim/transponder/transponder_{command}")
+            peer.expect("COPILOT_AVIONICS_RECEIVED", 10)
+            returned = {COM1_STANDBY: 122805, NAV2_STANDBY: 11525, TRANSPONDER_CODE: 4625, TRANSPONDER_MODE: 1}
+            eventually(lambda: read_settings(returned), 8, "the authoritative radios and transponder to mirror back")
+            print("PASS X-Plane guest: GNS knobs targeted the selected bands and the host returned the tuned values",
+                  flush=True)
+        finally:
+            for unit, value in enumerate(simulator.dataref(focus)):
+                if value != original_focus[unit]:
+                    simulator.activate(f"sim/GPS/g430n{unit + 1}_nav_com_tog")
     if climb:
         eventually(lambda: simulator.dataref(elevation) - starting_elevation > 10
                    and simulator.dataref("sim/flightmodel/position/indicated_airspeed") > 60
@@ -119,13 +174,15 @@ def verify_guest(simulator, peer, systems, connection_loss, climb, match_aircraf
             print("PASS X-Plane guest: extended cockpit settings mirrored and restored", flush=True)
 
 
-def smoke(simulator, binary, role, systems, climb, match_aircraft=False):
+def smoke(simulator, binary, role, systems, climb, match_aircraft=False, avionics=False):
     start = simulator.log_path.stat().st_size
     original = clipboard()
     codes = set()
     fixture = "host-climb" if climb else "host"
     if role == "host":
         fixture = "guest"
+    if avionics:
+        fixture += "-avionics"
     peer = FlightPeer(binary, fixture, mode="cockpit")
     try:
         simulator.command("create")
@@ -141,9 +198,9 @@ def smoke(simulator, binary, role, systems, climb, match_aircraft=False):
         eventually(lambda: "Remote XPMP2 aircraft instanced for C172" in simulator.log_since(start),
                    12, "separate C172 traffic to reach X-Plane")
         if role == "host":
-            verify_host(simulator, peer, systems)
+            verify_host(simulator, peer, systems, avionics)
         else:
-            verify_guest(simulator, peer, systems, role == "guest-loss", climb, match_aircraft)
+            verify_guest(simulator, peer, systems, role == "guest-loss", climb, match_aircraft, avionics)
     finally:
         try:
             peer.close()
@@ -165,11 +222,13 @@ def main():
     parser.add_argument("--systems", action="store_true", help="also exercise the extended cockpit systems")
     parser.add_argument("--climb", action="store_true", help="simulate a host climb after parked guest entry")
     parser.add_argument("--match-aircraft", action="store_true", help="start the simulator in a different stock C172 variant")
+    parser.add_argument("--avionics", action="store_true", help="exercise the radio tuning knobs and transponder keypad")
     args = parser.parse_args()
     simulator = CockpitSimulator(args.log, args.port)
     roles = ("host", "guest") if args.role == "both" else (args.role,)
     for role in roles:
-        smoke(simulator, args.tester.resolve(), role, args.systems, args.climb, args.match_aircraft)
+        smoke(simulator, args.tester.resolve(), role, args.systems or args.avionics,
+              args.climb, args.match_aircraft, args.avionics)
 
 
 if __name__ == "__main__":

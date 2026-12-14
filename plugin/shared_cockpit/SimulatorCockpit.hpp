@@ -9,6 +9,8 @@ namespace xpt::shared_cockpit {
 struct CommandBinding {
   protocol::CockpitCommand id;
   XPLMCommandRef ref;
+  std::optional<protocol::CockpitCommand> navId{};
+  int radioIndex{};
 };
 
 class SimulatorCockpit {
@@ -38,6 +40,7 @@ class SimulatorCockpit {
   [[nodiscard]] bool mirroring() const { return physics_.active(); }
   [[nodiscard]] bool remotePilot() const { return input_.active(); }
   [[nodiscard]] const std::vector<CommandBinding>& bindings() const { return commands_; }
+  [[nodiscard]] std::optional<protocol::CockpitCommand> guestCommand(XPLMCommandRef ref) const;
   bool applyCommand(protocol::CockpitCommand id);
 
  private:
@@ -49,6 +52,7 @@ class SimulatorCockpit {
   XPLMDataRef flap_{}, parking_{}, gear_{}, avionics_{}, battery_{}, thrust_{}, throttle_{}, mixture_{}, prop_{}, engines_{};
   XPLMDataRef headingBug_{}, altitudeTarget_{}, verticalSpeedTarget_{}, barometer_{}, speedbrake_{};
   XPLMDataRef generator_{}, pitotHeat_{}, fuelSelector_{}, transponderMode_{};
+  XPLMDataRef gnsRadioFocus_{};
   std::array<XPLMDataRef, 3> position_{}, attitude_{}, velocity_{}, yoke_{}, trim_{};
   std::array<XPLMDataRef, 2> brakes_{};
   std::array<XPLMDataRef, 5> lights_{}, radios_{};

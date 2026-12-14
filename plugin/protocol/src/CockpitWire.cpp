@@ -60,6 +60,13 @@ std::optional<CockpitSignal> decodeCockpitSignal(const Packet& packet) {
   return CockpitSignal{verb, cockpitId(packet.payload), packet.ownershipEpoch, std::move(airframe)};
 }
 
+std::optional<CockpitCommand> decodeCockpitCommand(std::span<const std::byte> body) {
+  if (body.size() != 1) return std::nullopt;
+  const auto command = static_cast<CockpitCommand>(std::to_integer<unsigned>(body.front()));
+  if (!validCommand(command)) return std::nullopt;
+  return command;
+}
+
 std::vector<std::byte> encodeCockpitSnapshot(const CockpitSnapshot& snapshot) {
   auto pose = encodeAircraftState(snapshot.pose);
   if (pose.empty()) return {};

@@ -239,9 +239,10 @@ void SharedFlight::handle(network::TimedCockpitPacket message, Link::Time now) {
       link_.remoteControlsReceived(now);
     }
   } else if (packet.kind == Kind::CockpitCommand && link_.phase() == Phase::Host &&
-             now >= nextCommand_ && body.size() == 1) {
-    const auto command = static_cast<protocol::CockpitCommand>(std::to_integer<unsigned>(body.front()));
-    if (simulator_.applyCommand(command)) nextCommand_ = now + 55ms;
+             now + 450ms >= nextCommand_) {
+    // A short burst can contain an entire keypad entry even when packets arrive in one frame.
+    if (const auto command = protocol::decodeCockpitCommand(body); command && simulator_.applyCommand(*command))
+      nextCommand_ = std::max(now, nextCommand_) + 50ms;
   }
 }
 
@@ -310,12 +311,10 @@ int SharedFlight::commandHandler(XPLMCommandRef command, XPLMCommandPhase phase,
   auto& self = *static_cast<SharedFlight*>(refcon);
   if (self.link_.phase() != Phase::Guest) return 1;
   if (phase == xplm_CommandBegin) {
-    for (const auto& binding : self.simulator_.bindings()) {
-      if (binding.ref != command) continue;
-      const std::array body{static_cast<std::byte>(binding.id)};
+    if (const auto id = self.simulator_.guestCommand(command)) {
+      const std::array body{static_cast<std::byte>(*id)};
       self.transport_.sendCockpit(protocol::cockpitPacket(Kind::CockpitCommand, self.link_.id(),
                                                          self.link_.epoch(), body), self.generation_);
-      break;
     }
   }
   return 0;
@@ -330,6 +329,7 @@ void SharedFlight::recover(bool restorePose) {
   }
   snapshot_.reset();
   controls_.reset();
+  nextCommand_ = {};
   pose_ = sync::AircraftInterpolator{65ms};
 }
 

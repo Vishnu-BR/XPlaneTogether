@@ -11,6 +11,19 @@ using namespace xpt::protocol;
 using xpt::session::CockpitLink;
 using xpt::session::CockpitPhase;
 
+TEST_CASE("cockpit command packets carry only recognized switch and avionics actions") {
+  for (auto command : {CockpitCommand::FlapsDown, CockpitCommand::Com1FineUp833, CockpitCommand::Nav2CoarseDown,
+                       CockpitCommand::TransponderClear, CockpitCommand::TransponderDigit7,
+                       CockpitCommand::TransponderAltitude}) {
+    const std::array body{static_cast<std::byte>(command)};
+    REQUIRE(decodeCockpitCommand(body) == command);
+  }
+  REQUIRE(!decodeCockpitCommand({}));
+  REQUIRE(!decodeCockpitCommand(std::array{std::byte{0xFF}}));
+  REQUIRE(!decodeCockpitCommand(std::array{static_cast<std::byte>(CockpitCommand::StarterEngage1)}));
+  REQUIRE(!decodeCockpitCommand(std::array{static_cast<std::byte>(CockpitCommand::TransponderDigit7), std::byte{0}}));
+}
+
 namespace {
 struct Pair {
   CockpitLink host, guest;

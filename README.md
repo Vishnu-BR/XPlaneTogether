@@ -20,7 +20,7 @@ Install the matching preview builds on both computers. Start a Separate Aircraft
 3. The guest can select **Request controls** and the host can select **Offer controls**. The guest can then **Accept controls** or **Decline controls**. While flying, the guest can **Return controls**. The host can use **Host emergency reclaim** at any time during a shared flight. These actions can also be bound in X-Plane's keyboard settings.
 4. Either player can select **Decline / Leave cockpit** to restore the guest's parked flight and return to Separate Aircraft over the existing connection. If matching loaded another variant, the plugin reloads the original variant at the saved parked location.
 
-The expanded systems preview also mirrors standby COM/NAV frequencies, selected autopilot targets, pilot barometer, speedbrake handle, generator 1, pilot pitot heat, fuel selector, and transponder mode. Shared system commands cover selected stock controls such as radio swaps, heading and altitude adjustments, and pitot heat.
+The expanded systems preview also mirrors standby COM/NAV frequencies, selected autopilot targets, pilot barometer, speedbrake handle, generator 1, pilot pitot heat, fuel selector, and transponder mode. In the C172, the guest can tune COM/NAV with the panel's GNS radio knobs and enter a transponder code or mode while the host flies. The GNS COM/NAV tuning selection stays local to each seat. The host applies the tuning and returns the resulting settings over the session.
 
 See [TEST_RESULTS.md](TEST_RESULTS.md) for results and [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for preview limits.
 

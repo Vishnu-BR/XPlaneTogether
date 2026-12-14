@@ -39,6 +39,70 @@ constexpr std::pair<Command, const char*> kCommands[] = {
     {Command::AltitudeUp, "sim/autopilot/altitude_up"},
     {Command::BarometerDown, "sim/instruments/barometer_down"},
     {Command::BarometerUp, "sim/instruments/barometer_up"},
+    {Command::Com1CoarseDown833, "sim/radios/stby_com1_coarse_down_833"},
+    {Command::Com1CoarseUp833, "sim/radios/stby_com1_coarse_up_833"},
+    {Command::Com1FineDown833, "sim/radios/stby_com1_fine_down_833"},
+    {Command::Com1FineUp833, "sim/radios/stby_com1_fine_up_833"},
+    {Command::Com2CoarseDown833, "sim/radios/stby_com2_coarse_down_833"},
+    {Command::Com2CoarseUp833, "sim/radios/stby_com2_coarse_up_833"},
+    {Command::Com2FineDown833, "sim/radios/stby_com2_fine_down_833"},
+    {Command::Com2FineUp833, "sim/radios/stby_com2_fine_up_833"},
+    {Command::Com1CoarseDown, "sim/radios/stby_com1_coarse_down"},
+    {Command::Com1CoarseUp, "sim/radios/stby_com1_coarse_up"},
+    {Command::Com1FineDown, "sim/radios/stby_com1_fine_down"},
+    {Command::Com1FineUp, "sim/radios/stby_com1_fine_up"},
+    {Command::Com2CoarseDown, "sim/radios/stby_com2_coarse_down"},
+    {Command::Com2CoarseUp, "sim/radios/stby_com2_coarse_up"},
+    {Command::Com2FineDown, "sim/radios/stby_com2_fine_down"},
+    {Command::Com2FineUp, "sim/radios/stby_com2_fine_up"},
+    {Command::Nav1CoarseDown, "sim/radios/stby_nav1_coarse_down"},
+    {Command::Nav1CoarseUp, "sim/radios/stby_nav1_coarse_up"},
+    {Command::Nav1FineDown, "sim/radios/stby_nav1_fine_down"},
+    {Command::Nav1FineUp, "sim/radios/stby_nav1_fine_up"},
+    {Command::Nav2CoarseDown, "sim/radios/stby_nav2_coarse_down"},
+    {Command::Nav2CoarseUp, "sim/radios/stby_nav2_coarse_up"},
+    {Command::Nav2FineDown, "sim/radios/stby_nav2_fine_down"},
+    {Command::Nav2FineUp, "sim/radios/stby_nav2_fine_up"},
+    {Command::TransponderOff, "sim/transponder/transponder_off"},
+    {Command::TransponderStandby, "sim/transponder/transponder_standby"},
+    {Command::TransponderOn, "sim/transponder/transponder_on"},
+    {Command::TransponderAltitude, "sim/transponder/transponder_alt"},
+    {Command::TransponderTest, "sim/transponder/transponder_test"},
+    {Command::TransponderIdent, "sim/transponder/transponder_ident"},
+    {Command::TransponderClear, "sim/transponder/transponder_CLR"},
+    {Command::TransponderDigit0, "sim/transponder/transponder_digit_0"},
+    {Command::TransponderDigit1, "sim/transponder/transponder_digit_1"},
+    {Command::TransponderDigit2, "sim/transponder/transponder_digit_2"},
+    {Command::TransponderDigit3, "sim/transponder/transponder_digit_3"},
+    {Command::TransponderDigit4, "sim/transponder/transponder_digit_4"},
+    {Command::TransponderDigit5, "sim/transponder/transponder_digit_5"},
+    {Command::TransponderDigit6, "sim/transponder/transponder_digit_6"},
+    {Command::TransponderDigit7, "sim/transponder/transponder_digit_7"},
+};
+
+constexpr std::pair<Command, const char*> kGnsSwapCommands[] = {
+    {Command::Com1Swap, "sim/GPS/g430n1_com_ff"},
+    {Command::Com2Swap, "sim/GPS/g430n2_com_ff"},
+    {Command::Nav1Swap, "sim/GPS/g430n1_nav_ff"},
+    {Command::Nav2Swap, "sim/GPS/g430n2_nav_ff"},
+};
+
+struct GnsKnob {
+  const char* name;
+  int radioIndex;
+  Command com;
+  Command nav;
+};
+
+constexpr GnsKnob kGnsKnobs[] = {
+    {"sim/GPS/g430n1_coarse_down", 0, Command::Com1CoarseDown833, Command::Nav1CoarseDown},
+    {"sim/GPS/g430n1_coarse_up",   0, Command::Com1CoarseUp833,   Command::Nav1CoarseUp},
+    {"sim/GPS/g430n1_fine_down",   0, Command::Com1FineDown833,   Command::Nav1FineDown},
+    {"sim/GPS/g430n1_fine_up",     0, Command::Com1FineUp833,     Command::Nav1FineUp},
+    {"sim/GPS/g430n2_coarse_down", 1, Command::Com2CoarseDown833, Command::Nav2CoarseDown},
+    {"sim/GPS/g430n2_coarse_up",   1, Command::Com2CoarseUp833,   Command::Nav2CoarseUp},
+    {"sim/GPS/g430n2_fine_down",   1, Command::Com2FineDown833,   Command::Nav2FineDown},
+    {"sim/GPS/g430n2_fine_up",     1, Command::Com2FineUp833,     Command::Nav2FineUp},
 };
 
 template <std::size_t N>
@@ -97,6 +161,7 @@ SimulatorCockpit::SimulatorCockpit()
       pitotHeat_(XPLMFindDataRef("sim/cockpit2/ice/ice_pitot_heat_on_pilot")),
       fuelSelector_(XPLMFindDataRef("sim/cockpit2/fuel/fuel_tank_selector")),
       transponderMode_(XPLMFindDataRef("sim/cockpit2/radios/actuators/transponder_mode")),
+      gnsRadioFocus_(XPLMFindDataRef("sim/cockpit/g430/g430_nav_com_sel")),
       position_(refs({"sim/flightmodel/position/local_x", "sim/flightmodel/position/local_y", "sim/flightmodel/position/local_z"})),
       attitude_(refs({"sim/flightmodel/position/theta", "sim/flightmodel/position/phi", "sim/flightmodel/position/psi"})),
       velocity_(refs({"sim/flightmodel/position/local_vx", "sim/flightmodel/position/local_vy", "sim/flightmodel/position/local_vz"})),
@@ -113,8 +178,15 @@ SimulatorCockpit::SimulatorCockpit()
                           "sim/cockpit2/radios/actuators/com2_standby_frequency_hz_833",
                           "sim/cockpit2/radios/actuators/nav1_standby_frequency_hz",
                           "sim/cockpit2/radios/actuators/nav2_standby_frequency_hz"})) {
-  for (const auto& [id, name] : kCommands) {
-    if (auto command = XPLMFindCommand(name)) commands_.push_back({id, command});
+  const auto addCommand = [this](const char* name, Command id, std::optional<Command> navId = {}, int radio = 0) {
+    const auto ref = XPLMFindCommand(name);
+    if (ref && std::none_of(commands_.begin(), commands_.end(), [ref](const auto& binding) { return binding.ref == ref; }))
+      commands_.push_back({id, ref, navId, radio});
+  };
+  for (const auto& [id, name] : kCommands) addCommand(name, id);
+  for (const auto& [id, name] : kGnsSwapCommands) addCommand(name, id);
+  if (gnsRadioFocus_) {
+    for (const auto& knob : kGnsKnobs) addCommand(knob.name, knob.com, knob.nav, knob.radioIndex);
   }
 }
 
@@ -330,11 +402,22 @@ void SimulatorCockpit::restore(bool restorePose) {
 
 bool SimulatorCockpit::applyCommand(protocol::CockpitCommand id) {
   for (const auto& binding : commands_) {
-    if (binding.id == id) {
+    if (binding.id == id && !binding.navId) {
       XPLMCommandOnce(binding.ref);
       return true;
     }
   }
   return false;
+}
+
+std::optional<protocol::CockpitCommand> SimulatorCockpit::guestCommand(XPLMCommandRef ref) const {
+  const auto binding = std::find_if(commands_.begin(), commands_.end(), [ref](const auto& entry) { return entry.ref == ref; });
+  if (binding == commands_.end()) return std::nullopt;
+  if (!binding->navId) return binding->id;
+  int focus{};
+  if (XPLMGetDatavi(gnsRadioFocus_, &focus, binding->radioIndex, 1) != 1) return std::nullopt;
+  if (focus == 0) return binding->id;
+  if (focus == 1) return binding->navId;
+  return std::nullopt;
 }
 }
