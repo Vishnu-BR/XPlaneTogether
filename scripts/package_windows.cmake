@@ -18,11 +18,13 @@ if(NOT EXISTS "${plugin}/win_x64/XPlaneTogether.xpl" OR
   message(FATAL_ERROR "Build the Windows x64 plugin, resources and tester before packaging")
 endif()
 
+file(REMOVE_RECURSE "${stage}")
 file(MAKE_DIRECTORY "${OUTPUT_DIR}" "${tester}/Licenses" "${stage}/XPlaneTogether/Licenses")
 file(COPY "${plugin}/win_x64" "${plugin}/Resources" DESTINATION "${stage}/XPlaneTogether")
+file(COPY "${root}/resources/csl/" DESTINATION "${stage}/XPlaneTogether/Resources/CSL")
 file(COPY "${BUILD_DIR}/XPlaneTogether-NetworkTester.exe" DESTINATION "${tester}")
 foreach(bundle IN ITEMS "${stage}/XPlaneTogether" "${tester}")
-  file(COPY "${root}/THIRD_PARTY_NOTICES.md" "${root}/NETWORK_TROUBLESHOOTING.md"
+  file(COPY "${root}/THIRD_PARTY_NOTICES.md" "${root}/NETWORK_TROUBLESHOOTING.md" "${root}/TEST_RESULTS.md"
        DESTINATION "${bundle}")
   file(COPY_FILE "${OPENSSL_LICENSE}" "${bundle}/Licenses/OpenSSL-LICENSE.txt")
   file(COPY_FILE "${root}/dependencies/libdatachannel/LICENSE" "${bundle}/Licenses/libdatachannel-LICENSE")
@@ -30,7 +32,7 @@ foreach(bundle IN ITEMS "${stage}/XPlaneTogether" "${tester}")
   file(COPY_FILE "${root}/dependencies/libdatachannel/deps/usrsctp/LICENSE.md" "${bundle}/Licenses/usrsctp-LICENSE.md")
   file(COPY_FILE "${root}/dependencies/libdatachannel/deps/plog/LICENSE" "${bundle}/Licenses/plog-LICENSE")
 endforeach()
-file(COPY "${root}/INSTALLATION.md" "${root}/README.md" "${root}/KNOWN_ISSUES.md" "${root}/TEST_RESULTS.md"
+file(COPY "${root}/INSTALLATION.md" "${root}/README.md" "${root}/AIRCRAFT_COMPATIBILITY.md" "${root}/KNOWN_ISSUES.md"
      DESTINATION "${stage}/XPlaneTogether")
 file(COPY_FILE "${root}/dependencies/XPMP2/LICENSE" "${stage}/XPlaneTogether/Licenses/XPMP2-LICENSE")
 file(COPY_FILE "${root}/dependencies/xpsdk/license.txt" "${stage}/XPlaneTogether/Licenses/XPlaneSDK-license.txt")

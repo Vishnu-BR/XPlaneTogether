@@ -1,5 +1,7 @@
 # Installation
 
+Use the plugin ZIP for each computer from the same build. When updating a preview, move the old plugin folder out of `Resources/plugins` first so X-Plane loads one copy. Preserve any authorized optional CSL packs you installed under the old folder.
+
 ## macOS development package
 
 1. Quit X-Plane.
@@ -10,7 +12,7 @@
 
 To uninstall, quit X-Plane and move `Resources/plugins/XPlaneTogether` to the Trash. Do not disable Gatekeeper globally. A future signed/notarized release will document any per-file approval that is actually required.
 
-The network tester is a separate diagnostic executable and is not required during normal gameplay. Run `XPlaneTogether-NetworkTester self-test` first, then use `host` on one computer and `join` on the other to exchange the full invitation and response codes.
+The network tester is a separate diagnostic executable. From its extracted folder, run `./XPlaneTogether-NetworkTester self-test` first, then use `host` on one computer and `join` on the other to exchange the full invitation and response codes.
 
 ## Windows x64
 

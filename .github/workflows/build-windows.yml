@@ -36,6 +36,7 @@ jobs:
           ctest --test-dir build/windows -C Release --output-on-failure
           build/windows/XPlaneTogether-NetworkTester.exe self-test
           build/windows/XPlaneTogether-NetworkTester.exe session-self-test
+          build/windows/XPlaneTogether-NetworkTester.exe recovery-self-test
       - name: Stage packages
         shell: pwsh
         run: >-

@@ -9,17 +9,17 @@ Updated: 2026-12-14 IST
 | M2 encrypted P2P tester | TESTED | Two local libdatachannel peers completed ICE/DTLS/SCTP and delivered a binary message |
 | M3 P2P plugin integration | TESTED | X-Plane on macOS completed the clipboard handshake with an independent local process in both session roles |
 | M4 separate-aircraft rendering | TESTED | XPMP2 instantiated and removed the bundled CSL model in X-Plane in both session roles. Two-simulator and detailed CSL tests remain |
-| M5 smooth formation/animations | IN PROGRESS | Interpolation and bounded extrapolation tested. Runway screenshots show the moving peer aircraft. Full formation flight and detailed animations remain |
-| M6 shared-cockpit engine | PREVIEW | The stock C172 mirrors position and baseline systems. The guest's GNS radio and transponder commands passed local simulator tests. Aircraft-specific systems remain |
+| M5 smooth formation/animations | BUILD VERIFIED | Adaptive interpolation, bounded extrapolation, XPMP2 animation data and generic gear/flaps, and formation spawn are in both builds. Previous runway render was checked in the Mac simulator. New visual and flight checks remain. |
+| M6 shared-cockpit engine | BUILD VERIFIED | Expanded systems and native navigation plan mirror compile on both platforms. Earlier C172 fixture checked guest GNS radio and transponder commands. Live expanded and native route checks remain. |
 | M7 control transfer/recovery | LOCAL TESTED | In the live sim, a fixture guest applied pitch and host reclaim or peer loss restored pilot overrides |
-| M8 default-aircraft profiles | IN PROGRESS | Expanded stock C172 SP, 737-800 and Vision SF50 cockpit controls and host route readback compile on both platforms. Simulator validation remains pending |
+| M8 default-aircraft profiles | IN PROGRESS | Three expanded stock profiles compile on both platforms. The rest of the fleet has baseline identification/profiles and still needs individual mapping and simulator validation. |
 | M9 ground mode switching | LOCAL TESTED | The packaged Mac build matched parked C172 variants and restored the original on leave or host loss |
-| M10 airborne switching | NOT STARTED | A fixture climb after ground entry passed. Entering shared cockpit while airborne remains |
-| M11 complete UI/diagnostics | IN PROGRESS | Native window provides connection controls, shared cockpit invitation and ownership actions, and RTT. Full diagnostics remain |
-| M12 reliability/tests | IN PROGRESS | 24 core tests pass. Local simulator checks cover Separate Aircraft, guest radio tuning and transponder entry, a fixture climb, and guest recovery. Cross-platform and network loss stress testing remain |
+| M10 airborne switching | BUILD VERIFIED | Airborne invite/request, terrain and approach guards, pose verification, and formation/airport exit compile. Core transition geometry and consent tests pass. Live transitions remain. |
+| M11 complete UI/diagnostics | BUILD VERIFIED | Native diagnostics, recovery controls, persistent settings, and optional time/weather are in both builds. Live UI and environment checks remain. |
+| M12 reliability/tests | LOCAL TESTED | 40 Mac core tests pass. Encrypted loopback covered recovery, animated aircraft packets and native flight plan delivery. Physical network interruption and FPS/stress measurements remain. |
 | M13 Mac/Windows builds | BUILD VERIFIED | ARM64 Mac build tested in X-Plane. Windows plugin and tester cross-compiled and passed x64 architecture, import and export inspection |
 | M14 packaging | BUILD VERIFIED | macOS and Windows x64 plugin and network tester ZIPs passed archive integrity checks |
-| M15 two-computer flight | NOT STARTED | Mac-to-Windows internet and simulator tests are pending |
+| M15 two-computer flight | NOT STARTED | After 6 p.m. IST, test the C172 SP, 737-800 and Vision SF50 in two real simulators. Windows execution and direct Internet validation are pending. |
 
 Pinned sources:
 

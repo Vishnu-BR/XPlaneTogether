@@ -2,6 +2,10 @@
 
 The tester and plugin use direct ICE candidates only. STUN can reveal public mappings but cannot relay gameplay traffic.
 
+Open **Network details** in X-Plane for the current direct path, RTT, jitter, position update gaps, bandwidth, packet age, and recovery state. If the encrypted connection resumes after a short interruption, the plugin returns both computers to Separate Aircraft. If the connection ends, use **Reconnect** and exchange fresh private codes. The network tester's `session-self-test` and `recovery-self-test` exercise two peers on one computer.
+
+The tester's `host` and `join` commands report the selected address family, sent and received packets, receive rate, sequence gaps, RTT, and jitter when available. For two computers on the same LAN, add `--lan` to both commands to gather only local ICE candidates.
+
 If connection fails:
 
 1. Confirm the local `self-test` passes on each computer.

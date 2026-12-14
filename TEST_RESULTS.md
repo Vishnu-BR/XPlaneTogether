@@ -1,5 +1,13 @@
 # Test results
 
+## 2026-12-14 Three-aircraft flight-test build
+
+- Built the macOS ARM64 plugin and tester and cross-compiled the Windows x64 plugin and tester. The compiled tests also target both platforms. Windows binaries await execution on Windows. This build has yet to be loaded in X-Plane on either platform.
+- Ran `ctest --test-dir build/release --output-on-failure` and `build/release/xpt_tests` on the Mac. All 40 core cases passed, including airborne consent and formation geometry, heartbeat recovery, position delivery metrics, settings, animation messages, and validation of native flight plans.
+- On the Mac, `self-test`, `session-self-test`, and `recovery-self-test` passed with a pair of local peers and an empty STUN list. The sustained self-test received 149 updates at each end. Each session worker received 119 aircraft updates. The guest received animations on all 119. Identity, environment data, and a full native flight plan crossed the encrypted connection. Invalid response codes were rejected and both peers detected disconnect. The recovery case ignored an expired heartbeat reply, checked recovery notification in both directions, and resumed position delivery over the same encrypted connection.
+- Ran `host --lan` and `join --lan` as two separate processes on the Mac. The direct IPv6 path delivered 599 and 600 updates in 10 seconds, about 60 Hz per role. Each accepted sequence stream reported zero internal gaps. The tester reported 7 ms and 13 ms RTT and 0.12 ms and 0.16 ms jitter. These measurements cover one machine's local path.
+- Verified the bundled OBJ8 vertex count, index ranges, and animation group balance. Simulator rendering, native flight-plan load and restore, environment changes, airborne switching, and the two-computer connection remain pending.
+
 ## 2026-12-14 Expanded controls for the stock C172 SP, 737-800 and Vision SF50
 
 - The macOS ARM64 and Windows x64 plugin, network tester, and protocol test executable compiled. Static checks compared the new mappings with the installed cockpit objects, aircraft scripts, and simulator catalogs. Automated test execution and live simulator checks were deferred.
@@ -97,7 +105,10 @@ At this checkpoint, testing covered plugin load, simulator-independent code and 
 
 ## Two-computer acceptance checks
 
-1. On Windows, run the extracted tester's `self-test` and `session-self-test`. Then run `host` on one computer and `join` on the other and exchange the complete codes privately.
-2. Install the matching Mac and Windows plugin ZIPs. In the stock steam-gauge C172 at the same airport, verify both players see the other's Separate Aircraft traffic and that disconnect removes it.
-3. Reconnect, enter shared cockpit while parked, and check guest acceptance, displayed ownership, control offer and decline, handoff, emergency reclaim, and disconnect while the guest is flying. Swap the simulation host to exercise the other platform.
-4. Verify cockpit controls and settings in both directions using the expanded build, then leave and confirm the guest's parked flight and separate traffic return.
+1. On Windows run the extracted tester's `self-test`, `session-self-test`, and `recovery-self-test`. Run `host` on one computer and `join` on the other. Exchange both codes privately and record direct path family and RTT. Run the direct test on the actual network the players will use.
+2. Install the matching Mac and Windows plugin ZIPs. Start in Separate Aircraft near the same airport with different stock types. Confirm traffic appears and is removed on disconnect in both roles. Observe gear and flaps, labels, map and TCAS if available, and the displayed distance and relative altitude.
+3. For each of the three stock aircraft, join a parked shared cockpit with both computers running the same variant. Check invitation, refusal, handoff and decline, return, emergency reclaim, and disconnect during guest flight control. Repeat with the Windows computer hosting. While either player is flying, have the monitoring pilot operate the supported switches and radios. Use the aircraft-specific checks in the earlier sections for additional controls.
+4. Test a short route and active-leg change in each aircraft. Check **Shared route and systems**, the 737's **Shared 737 FMC / MCP** window, and the guest's native navigation display. For same-aircraft entry, leave and verify the guest's original route and settings return. Test a parked variant match and the reload of the guest's original aircraft separately.
+5. Fly the same aircraft type nearby at similar speed and heading above 1,000 feet AGL. Check **Spawn near peer**, ask to join the peer's cockpit, accept, and **Leave into formation**. Repeat with **Leave at airport**. Confirm traffic returns and the original connection continues. Try one airborne entry below the terrain clearance threshold and confirm the plugin refuses it.
+6. Briefly interrupt the direct path while the guest has flight control. Verify the host can fly and the guest exits shared cockpit. If the direct path recovers, confirm position updates resume in Separate Aircraft. After a sustained outage, check the fresh-code flow. Separately opt in to time and weather, verify changes on the guest, and verify restoration after disconnect.
+7. Record aircraft, simulator build, host platform, network path, and observations in this file. Compare simulator FPS and **Network details** on the same scene before and during a session. Repeat at sustained latency or loss if available.
