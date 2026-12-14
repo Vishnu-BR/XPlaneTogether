@@ -126,6 +126,12 @@ std::optional<FlightControls> decodeFlightControls(std::span<const std::byte> by
   for (auto& v : c.propellers) if (!r.value(v)) return std::nullopt;
   if (!r.value(c.leftBrake) || !r.value(c.rightBrake) || !r.value(c.pitchTrim) || !r.value(c.rollTrim) || !r.value(c.yawTrim) || !r.value(c.collective) || !r.complete()) return std::nullopt;
   if (!finite(c.pitch) || !finite(c.roll) || !finite(c.yaw) || c.pitch < -1 || c.pitch > 1 || c.roll < -1 || c.roll > 1 || c.yaw < -1 || c.yaw > 1) return std::nullopt;
+  if (!std::all_of(c.throttles.begin(), c.throttles.end(), ratio) ||
+      !std::all_of(c.mixtures.begin(), c.mixtures.end(), ratio) ||
+      !std::all_of(c.propellers.begin(), c.propellers.end(), ratio) ||
+      !ratio(c.leftBrake) || !ratio(c.rightBrake) || !ratio(c.collective) ||
+      !(std::abs(c.pitchTrim) <= 1) || !(std::abs(c.rollTrim) <= 1) || !(std::abs(c.yawTrim) <= 1))
+    return std::nullopt;
   return c;
 }
 

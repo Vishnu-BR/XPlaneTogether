@@ -4,7 +4,9 @@ set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build_dir="$project_dir/build/release"
 stage_dir="$build_dir/stage"
-dist_dir="$project_dir/dist"
+dist_dir="${1:-$project_dir/dist}"
+mkdir -p "$dist_dir"
+dist_dir=$(CDPATH= cd -- "$dist_dir" && pwd)
 export COPYFILE_DISABLE=1
 
 cmake -S "$project_dir" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64

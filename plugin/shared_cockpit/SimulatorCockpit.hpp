@@ -1,0 +1,45 @@
+#pragma once
+
+#include "protocol/CockpitWire.hpp"
+#include "shared_cockpit/XPlaneDatarefs.hpp"
+
+#include <XPLMUtilities.h>
+
+namespace xpt::shared_cockpit {
+struct CommandBinding {
+  protocol::CockpitCommand id;
+  XPLMCommandRef ref;
+};
+
+class SimulatorCockpit {
+ public:
+  SimulatorCockpit();
+  [[nodiscard]] std::string airframe() const;
+  [[nodiscard]] bool canMirror() const;
+  protocol::CockpitSnapshot capture(const protocol::AircraftState& pose) const;
+  protocol::FlightControls controls() const;
+  bool beginGuest(const protocol::AircraftState& pose);
+  void mirror(const protocol::CockpitSnapshot& snapshot);
+  bool applyControls(const protocol::FlightControls& controls, float blend);
+  void returnControls();
+  void restore(bool restorePose);
+  [[nodiscard]] bool mirroring() const { return physics_.active(); }
+  [[nodiscard]] bool remotePilot() const { return input_.active(); }
+  [[nodiscard]] const std::vector<CommandBinding>& bindings() const { return commands_; }
+  bool applyCommand(protocol::CockpitCommand id);
+
+ private:
+  void applyPose(const protocol::AircraftState& pose);
+  void applySystems(const protocol::CockpitSnapshot& snapshot);
+
+  XPLMDataRef airframe_{}, quaternion_{}, indicated_{}, trueAir_{}, vs_{};
+  XPLMDataRef flap_{}, parking_{}, gear_{}, avionics_{}, battery_{}, thrust_{}, throttle_{}, mixture_{}, prop_{}, engines_{};
+  std::array<XPLMDataRef, 3> position_{}, attitude_{}, velocity_{}, yoke_{}, trim_{};
+  std::array<XPLMDataRef, 2> brakes_{};
+  std::array<XPLMDataRef, 5> lights_{}, radios_{};
+  std::vector<CommandBinding> commands_;
+  OverrideGuard physics_, input_;
+  std::optional<protocol::CockpitSnapshot> saved_;
+  protocol::FlightControls startControls_;
+};
+}

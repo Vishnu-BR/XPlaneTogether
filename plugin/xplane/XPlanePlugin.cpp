@@ -3,6 +3,7 @@
 
 #if XPT_HAS_DATA_CHANNEL
 #include "networking/SeparateSession.hpp"
+#include "shared_cockpit/SharedFlight.hpp"
 #include "ui/Clipboard.hpp"
 #include "xplane/LocalAircraft.hpp"
 #endif
@@ -36,6 +37,7 @@ struct PluginState {
   xpt::shared_cockpit::OverrideGuard overrides;
 #if XPT_HAS_DATA_CHANNEL
   std::unique_ptr<xpt::network::SeparateSession> session;
+  std::unique_ptr<xpt::shared_cockpit::SharedFlight> cockpit;
   std::unique_ptr<xpt::xplane::LocalAircraft> reader;
   xpt::network::SessionView view;
   xpt::sync::AircraftInterpolator interpolator;
@@ -43,7 +45,7 @@ struct PluginState {
   Clock::time_point nextSample{}, nextView{};
   std::string feedback;
   bool disconnectPending{};
-  std::array<XPLMCommandRef, 6> commands{};
+  std::array<XPLMCommandRef, static_cast<std::size_t>(Action::Count) + 1> commands{};
 #endif
 #if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2
   std::unique_ptr<xpt::multiplayer::RemoteAircraft> aircraft;
@@ -53,7 +55,9 @@ struct PluginState {
 #endif
 };
 PluginState state;
-std::array menuActions{Action::Create, Action::Copy, Action::Join, Action::Apply, Action::Disconnect};
+std::array menuActions{Action::Create, Action::Copy, Action::Join, Action::Apply, Action::Disconnect,
+                       Action::Invite, Action::Accept, Action::Leave, Action::Transfer, Action::Reclaim,
+                       Action::DeclineTransfer};
 
 void log(const std::string& message) {
   XPLMDebugString(("XPlaneTogether: " + message + "\n").c_str());
@@ -148,6 +152,12 @@ void onAction(Action action) {
   using xpt::network::SessionAction;
   using xpt::network::SessionPhase;
   if (!state.session) return;
+  if (action >= Action::Invite && action < Action::Count && state.cockpit) {
+    const auto actionIndex = static_cast<int>(action) - static_cast<int>(Action::Invite);
+    state.cockpit->action(static_cast<xpt::shared_cockpit::CockpitAction>(actionIndex));
+    updateWindow();
+    return;
+  }
   const auto view = state.session->view();
   const auto phase = view.phase;
   state.feedback.clear();
@@ -157,6 +167,7 @@ void onAction(Action action) {
                          : "No code is available to copy.";
   } else if (action == Action::Disconnect) {
     if (state.session->submit(SessionAction::Disconnect)) {
+      if (state.cockpit) state.cockpit->reset(true);
       state.disconnectPending = true;
 #if XPT_HAS_XPMP2
       removeTraffic();
@@ -199,11 +210,21 @@ void updateWindow() {
     case Phase::Connected: status = "Connected over encrypted WebRTC"; break;
     case Phase::Failed: status = "Session ended. Create or join to try again."; break;
   }
-  std::vector<std::string> lines{std::move(status)};
+  xpt::ui::ActionsEnabled enabled{idle, !state.view.code.empty() && phase != Phase::Connected,
+                                idle, phase == Phase::AwaitingResponse, !idle};
+  std::vector<std::string> lines;
+  if (state.cockpit) {
+    lines.push_back(state.cockpit->status());
+    if (!state.cockpit->notice().empty()) lines.push_back(state.cockpit->notice());
+    const auto enabledCockpit = state.cockpit->available();
+    std::copy(enabledCockpit.begin(), enabledCockpit.end(),
+              enabled.begin() + static_cast<std::size_t>(Action::Invite));
+  }
+  lines.push_back(std::move(status));
   if (!state.view.error.empty()) lines.push_back(state.view.error.substr(0, 100));
   if (!state.feedback.empty()) lines.push_back(state.feedback);
   if (state.localAircraft) lines.push_back("Local aircraft: " + state.localAircraft->icaoType);
-  if (phase == Phase::Connected) {
+  if (phase == Phase::Connected && (!state.cockpit || !state.cockpit->hidePeer())) {
     lines.push_back(state.interpolator.stale(Clock::now()) ? "Waiting for peer aircraft updates"
                                                            : "Receiving peer aircraft updates");
     if (state.view.stats.rtt) lines.push_back("RTT: " + std::to_string(state.view.stats.rtt->count()) + " ms");
@@ -215,9 +236,9 @@ void updateWindow() {
   lines.emplace_back("XPMP2 rendering unavailable in this build");
 #endif
   const bool response = phase == Phase::Connecting || phase == Phase::Connected;
-  state.window->update(std::move(lines), {idle, !state.view.code.empty() && phase != Phase::Connected,
-                                        idle, phase == Phase::AwaitingResponse, !idle},
-                       response ? "Copy response" : "Copy invitation");
+  state.window->update(std::move(lines), enabled,
+                       response ? "Copy response" : "Copy invitation",
+                       state.cockpit ? state.cockpit->transferLabel() : "Request controls");
 #else
   state.window->update({"Networking unavailable in this build"}, {}, "Copy invitation");
 #endif
@@ -238,10 +259,15 @@ int commandHandler(XPLMCommandRef, XPLMCommandPhase phase, void* action) {
 
 void registerCommands() {
   constexpr std::array names{"xplanetogether/open", "xplanetogether/create", "xplanetogether/copy",
-                            "xplanetogether/join", "xplanetogether/apply_response", "xplanetogether/disconnect"};
+      "xplanetogether/join", "xplanetogether/apply_response", "xplanetogether/disconnect",
+      "xplanetogether/cockpit_invite", "xplanetogether/cockpit_accept", "xplanetogether/cockpit_leave",
+      "xplanetogether/cockpit_controls", "xplanetogether/cockpit_reclaim", "xplanetogether/cockpit_decline_controls"};
   constexpr std::array descriptions{"Open XPlaneTogether", "Create XPlaneTogether session",
       "Copy XPlaneTogether code", "Join XPlaneTogether from clipboard",
-      "Apply XPlaneTogether response from clipboard", "Disconnect XPlaneTogether session"};
+      "Apply XPlaneTogether response from clipboard", "Disconnect XPlaneTogether session",
+      "Invite peer into my cockpit", "Accept shared cockpit invitation", "Decline or leave shared cockpit",
+      "Request, offer, accept or return flight controls", "Host emergency reclaim flight controls",
+      "Decline shared-cockpit flight controls"};
   for (std::size_t i = 0; i < names.size(); ++i) {
     state.commands[i] = XPLMCreateCommand(names[i], descriptions[i]);
     XPLMRegisterCommandHandler(state.commands[i], commandHandler, 1, i == 0 ? nullptr : &menuActions[i - 1]);
@@ -285,20 +311,24 @@ float flightLoop(float, float, int, void*) {
   if (now >= state.nextSample) {
     state.nextSample = std::max(state.nextSample, now - 33ms) + 33ms;
     state.localAircraft = state.reader->read(now);
-    if (state.localAircraft && state.view.phase == xpt::network::SessionPhase::Connected && !state.disconnectPending)
+    if (state.localAircraft && state.view.phase == xpt::network::SessionPhase::Connected &&
+        !state.disconnectPending && (!state.cockpit || !state.cockpit->mirrorsPeer()))
       state.session->publishAircraft(*state.localAircraft);
   }
+  std::optional<xpt::protocol::AircraftState> remote;
   if (state.view.phase == xpt::network::SessionPhase::Connected && !state.disconnectPending) {
     for (int i = 0; i < 32; ++i) {
       auto sample = state.session->receiveAircraft();
       if (!sample) break;
       state.interpolator.push(std::move(*sample));
     }
-#if XPT_HAS_XPMP2
-    if (state.interpolator.stale(now)) removeTraffic();
-    else if (auto aircraft = state.interpolator.sample(now)) updateTraffic(*aircraft, now);
-#endif
+    if (!state.interpolator.stale(now)) remote = state.interpolator.sample(now);
   }
+  if (state.cockpit) state.cockpit->update(state.view, state.localAircraft, remote, now);
+#if XPT_HAS_XPMP2
+  if (remote && (!state.cockpit || !state.cockpit->hidePeer())) updateTraffic(*remote, now);
+  else removeTraffic();
+#endif
   if (refresh && state.window->visible()) updateWindow();
 #endif
   return -1.0F;
@@ -308,6 +338,7 @@ void disablePlugin() {
   if (state.flightLoop) XPLMDestroyFlightLoop(state.flightLoop);
   state.flightLoop = nullptr;
 #if XPT_HAS_DATA_CHANNEL
+  state.cockpit.reset();
   state.session.reset();
   state.reader.reset();
   state.localAircraft.reset();
@@ -340,7 +371,8 @@ PLUGIN_API int XPluginStart(char* outName, char* outSignature, char* outDescript
 #if XPT_HAS_DATA_CHANNEL
   XPLMAppendMenuSeparator(state.menu);
   constexpr std::array labels{"Create session", "Copy session code", "Join from clipboard",
-                              "Apply clipboard response", "Disconnect"};
+      "Apply clipboard response", "Disconnect", "Invite to my cockpit", "Accept cockpit invite",
+      "Decline or leave cockpit", "Request, offer or return controls", "Host emergency reclaim", "Decline controls"};
   for (std::size_t i = 0; i < labels.size(); ++i)
     XPLMAppendMenuItem(state.menu, labels[i], &menuActions[i], 0);
   registerCommands();
@@ -368,6 +400,7 @@ PLUGIN_API int XPluginEnable(void) {
 #if XPT_HAS_DATA_CHANNEL
     state.session = std::make_unique<xpt::network::SeparateSession>();
     state.reader = std::make_unique<xpt::xplane::LocalAircraft>();
+    state.cockpit = std::make_unique<xpt::shared_cockpit::SharedFlight>(*state.session);
 #endif
 #if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2
     initModels();
@@ -395,6 +428,8 @@ PLUGIN_API void XPluginReceiveMessage(XPLMPluginID, int message, void* parameter
   if (message == XPLM_MSG_PLANE_CRASHED || message == XPLM_MSG_AIRPLANE_COUNT_CHANGED ||
       (message == XPLM_MSG_PLANE_LOADED && parameter == nullptr)) state.overrides.restore();
 #if XPT_HAS_DATA_CHANNEL
+  if ((message == XPLM_MSG_PLANE_CRASHED || (message == XPLM_MSG_PLANE_LOADED && parameter == nullptr)) &&
+      state.cockpit) state.cockpit->reset(false);
   if (message == XPLM_MSG_PLANE_LOADED && parameter == nullptr && state.reader) state.reader->reload();
 #endif
 }

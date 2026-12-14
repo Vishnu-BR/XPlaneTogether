@@ -1,5 +1,11 @@
 # Test results
 
+## 2026-12-14 Shared Cockpit preview
+
+- macOS ARM64 and Windows x64 release builds completed. The macOS core suite passed 20/20 cases, including cockpit consent, handoff, decline, stale ownership, timeout and wire validation.
+- On X-Plane 12.4.4-r2 on macOS, `scripts/smoke_shared_cockpit_macos.py` exercised both roles with a local independent WebRTC fixture and a parked stock C172 SP at KPDX. With X-Plane as host, the guest acquired authority and drove the live pitch dataref. Emergency reclaim and peer process termination both cleared the host's joystick override. With X-Plane as guest, the aircraft moved to the host's position and COM1 matched the host's snapshot. Leaving cleared the player-plane position override and restored the original parked latitude.
+- Shared cockpit in Windows, two running simulators, flight over separate internet connections, airborne transitions, and the full stock fleet remain pending.
+
 ## 2026-12-14 Windows x64 Separate Aircraft build
 
 - Cross-compiled the plugin and standalone tester on macOS with MinGW-w64 14.0.0 and GCC 16.2.0. Both are Windows PE32+ x86-64 binaries.

@@ -1,0 +1,243 @@
+#include "shared_cockpit/SimulatorCockpit.hpp"
+
+#include <XPLMGraphics.h>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace xpt::shared_cockpit {
+namespace {
+using Command = protocol::CockpitCommand;
+
+constexpr std::pair<Command, const char*> kCommands[] = {
+    {Command::GearToggle, "sim/flight_controls/landing_gear_toggle"},
+    {Command::FlapsUp, "sim/flight_controls/flaps_up"},
+    {Command::FlapsDown, "sim/flight_controls/flaps_down"},
+    {Command::SpeedbrakeToggle, "sim/flight_controls/speed_brakes_toggle"},
+    {Command::ParkingBrakeToggle, "sim/flight_controls/brakes_toggle_max"},
+    {Command::AutopilotDisconnect, "sim/autopilot/servos_off_any"},
+    {Command::BatteryToggle, "sim/electrical/battery_1_toggle"},
+    {Command::BeaconToggle, "sim/lights/beacon_lights_toggle"},
+    {Command::StrobeToggle, "sim/lights/strobe_lights_toggle"},
+    {Command::LandingLightsToggle, "sim/lights/landing_lights_toggle"},
+    {Command::TaxiLightsToggle, "sim/lights/taxi_lights_toggle"},
+};
+
+template <std::size_t N>
+std::array<XPLMDataRef, N> refs(const char* const (&names)[N]) {
+  std::array<XPLMDataRef, N> result{};
+  for (std::size_t i = 0; i < N; ++i) result[i] = XPLMFindDataRef(names[i]);
+  return result;
+}
+
+float scalar(XPLMDataRef ref) {
+  const float result = ref ? XPLMGetDataf(ref) : 0.0F;
+  return std::isfinite(result) ? result : 0.0F;
+}
+int integer(XPLMDataRef ref) { return ref ? XPLMGetDatai(ref) : 0; }
+float ratio(XPLMDataRef ref) { return std::clamp(scalar(ref), 0.0F, 1.0F); }
+bool writable(XPLMDataRef ref) { return ref && XPLMCanWriteDataRef(ref) != 0; }
+void set(XPLMDataRef ref, float value) { if (writable(ref)) XPLMSetDataf(ref, value); }
+void set(XPLMDataRef ref, int value) { if (writable(ref)) XPLMSetDatai(ref, value); }
+
+std::array<float, 4> flightQuaternion(float roll, float pitch, float heading) {
+  constexpr float factor = std::numbers::pi_v<float> / 360.0F;
+  const float a = std::cos(heading * factor), b = std::cos(pitch * factor), c = std::cos(roll * factor);
+  const float d = std::sin(heading * factor), e = std::sin(pitch * factor), f = std::sin(roll * factor);
+  return {a*b*c + d*e*f, a*b*f - d*e*c, a*e*c + d*b*f, -a*e*f + d*b*c};
+}
+}
+
+SimulatorCockpit::SimulatorCockpit()
+    : airframe_(XPLMFindDataRef("sim/aircraft/view/acf_relative_path")),
+      quaternion_(XPLMFindDataRef("sim/flightmodel/position/q")),
+      indicated_(XPLMFindDataRef("sim/flightmodel/position/indicated_airspeed")),
+      trueAir_(XPLMFindDataRef("sim/flightmodel/position/true_airspeed")),
+      vs_(XPLMFindDataRef("sim/flightmodel/position/vh_ind_fpm")),
+      flap_(XPLMFindDataRef("sim/cockpit2/controls/flap_handle_request_ratio")),
+      parking_(XPLMFindDataRef("sim/flightmodel/controls/parkbrake")),
+      gear_(XPLMFindDataRef("sim/cockpit2/controls/gear_handle_down")),
+      avionics_(XPLMFindDataRef("sim/cockpit2/switches/avionics_power_on")),
+      battery_(XPLMFindDataRef("sim/cockpit2/electrical/battery_on")),
+      thrust_(XPLMFindDataRef("sim/flightmodel/engine/ENGN_thro_use")),
+      throttle_(XPLMFindDataRef("sim/cockpit2/engine/actuators/throttle_ratio")),
+      mixture_(XPLMFindDataRef("sim/cockpit2/engine/actuators/mixture_ratio")),
+      prop_(XPLMFindDataRef("sim/cockpit2/engine/actuators/prop_rotation_speed_rad_sec")),
+      engines_(XPLMFindDataRef("sim/aircraft/engine/acf_num_engines")),
+      position_(refs({"sim/flightmodel/position/local_x", "sim/flightmodel/position/local_y", "sim/flightmodel/position/local_z"})),
+      attitude_(refs({"sim/flightmodel/position/theta", "sim/flightmodel/position/phi", "sim/flightmodel/position/psi"})),
+      velocity_(refs({"sim/flightmodel/position/local_vx", "sim/flightmodel/position/local_vy", "sim/flightmodel/position/local_vz"})),
+      yoke_(refs({"sim/joystick/yoke_pitch_ratio", "sim/joystick/yoke_roll_ratio", "sim/joystick/yoke_heading_ratio"})),
+      trim_(refs({"sim/cockpit2/controls/elevator_trim", "sim/cockpit2/controls/aileron_trim", "sim/cockpit2/controls/rudder_trim"})),
+      brakes_(refs({"sim/cockpit2/controls/left_brake_ratio", "sim/cockpit2/controls/right_brake_ratio"})),
+      lights_(refs({"sim/cockpit2/switches/beacon_on", "sim/cockpit2/switches/strobe_lights_on",
+                    "sim/cockpit2/switches/landing_lights_on", "sim/cockpit2/switches/taxi_light_on",
+                    "sim/cockpit2/switches/navigation_lights_on"})),
+      radios_(refs({"sim/cockpit2/radios/actuators/com1_frequency_hz_833", "sim/cockpit2/radios/actuators/com2_frequency_hz_833",
+                    "sim/cockpit2/radios/actuators/nav1_frequency_hz", "sim/cockpit2/radios/actuators/nav2_frequency_hz",
+                    "sim/cockpit2/radios/actuators/transponder_code"})) {
+  for (const auto& [id, name] : kCommands) {
+    if (auto command = XPLMFindCommand(name)) commands_.push_back({id, command});
+  }
+}
+
+std::string SimulatorCockpit::airframe() const {
+  if (!airframe_) return {};
+  char value[512]{};
+  XPLMGetDatab(airframe_, value, 0, sizeof(value) - 1);
+  std::string path(value);
+  std::replace(path.begin(), path.end(), '\\', '/');
+  if (!path.starts_with("Aircraft/Laminar Research/") || !path.ends_with(".acf") ||
+      path.size() > 160 || path.find("..") != std::string::npos) return {};
+  return path;
+}
+
+bool SimulatorCockpit::canMirror() const {
+  return writable(quaternion_) && std::all_of(position_.begin(), position_.end(), writable) &&
+         std::all_of(attitude_.begin(), attitude_.end(), writable) &&
+         std::all_of(velocity_.begin(), velocity_.end(), writable);
+}
+
+protocol::CockpitSnapshot SimulatorCockpit::capture(const protocol::AircraftState& pose) const {
+  protocol::CockpitSnapshot snapshot;
+  snapshot.pose = pose;
+  snapshot.indicatedAirspeed = std::clamp(scalar(indicated_), 0.0F, 2000.0F);
+  snapshot.trueAirspeed = std::clamp(scalar(trueAir_), 0.0F, 1500.0F);
+  snapshot.verticalSpeedFpm = std::clamp(scalar(vs_), -100000.0F, 100000.0F);
+  snapshot.parkingBrake = ratio(parking_);
+  snapshot.flapHandle = ratio(flap_);
+  if (mixture_) XPLMGetDatavf(mixture_, &snapshot.mixture, 0, 1);
+  snapshot.mixture = std::clamp(std::isfinite(snapshot.mixture) ? snapshot.mixture : 0.0F, 0.0F, 1.0F);
+  int battery = 0;
+  if (battery_) XPLMGetDatavi(battery_, &battery, 0, 1);
+  snapshot.switches = (integer(avionics_) ? 1u : 0u) | (battery ? 2u : 0u) | (integer(gear_) ? 4u : 0u);
+  for (std::size_t i = 0; i < radios_.size(); ++i)
+    snapshot.radios[i] = static_cast<std::uint32_t>(std::max(0, integer(radios_[i])));
+  return snapshot;
+}
+
+protocol::FlightControls SimulatorCockpit::controls() const {
+  protocol::FlightControls controls;
+  controls.pitch = std::clamp(scalar(yoke_[0]), -1.0F, 1.0F);
+  controls.roll = std::clamp(scalar(yoke_[1]), -1.0F, 1.0F);
+  controls.yaw = std::clamp(scalar(yoke_[2]), -1.0F, 1.0F);
+  controls.leftBrake = ratio(brakes_[0]);
+  controls.rightBrake = ratio(brakes_[1]);
+  controls.pitchTrim = std::clamp(scalar(trim_[0]), -1.0F, 1.0F);
+  controls.rollTrim = std::clamp(scalar(trim_[1]), -1.0F, 1.0F);
+  controls.yawTrim = std::clamp(scalar(trim_[2]), -1.0F, 1.0F);
+  const auto readControls = [](XPLMDataRef ref, auto& values, float scale) {
+    if (ref) XPLMGetDatavf(ref, values.data(), 0, static_cast<int>(values.size()));
+    for (auto& value : values) value = std::clamp(std::isfinite(value) ? value / scale : 0.0F, 0.0F, 1.0F);
+  };
+  readControls(throttle_, controls.throttles, 1.0F);
+  readControls(mixture_, controls.mixtures, 1.0F);
+  readControls(prop_, controls.propellers, 500.0F);
+  return controls;
+}
+
+bool SimulatorCockpit::beginGuest(const protocol::AircraftState& pose) {
+  if (saved_ || !canMirror()) return false;
+  saved_ = capture(pose);
+  if (physics_.setArrayItem("sim/operation/override/override_planepath", 0, 1)) return true;
+  saved_.reset();
+  return false;
+}
+
+void SimulatorCockpit::applyPose(const protocol::AircraftState& pose) {
+  double x{}, y{}, z{};
+  XPLMWorldToLocal(pose.latitudeDeg, pose.longitudeDeg, pose.altitudeMslM, &x, &y, &z);
+  XPLMSetDatad(position_[0], x);
+  XPLMSetDatad(position_[1], y);
+  XPLMSetDatad(position_[2], z);
+  set(attitude_[0], pose.pitchDeg);
+  set(attitude_[1], pose.rollDeg);
+  set(attitude_[2], pose.headingDeg);
+  auto q = flightQuaternion(pose.rollDeg, pose.pitchDeg, pose.headingDeg);
+  XPLMSetDatavf(quaternion_, q.data(), 0, static_cast<int>(q.size()));
+  for (std::size_t i = 0; i < velocity_.size(); ++i)
+    set(velocity_[i], i == 2 ? -pose.linearVelocityMps[i] : pose.linearVelocityMps[i]);
+}
+
+void SimulatorCockpit::applySystems(const protocol::CockpitSnapshot& snapshot) {
+  set(indicated_, snapshot.indicatedAirspeed);
+  set(trueAir_, snapshot.trueAirspeed);
+  set(vs_, snapshot.verticalSpeedFpm);
+  set(flap_, snapshot.flapHandle);
+  set(parking_, snapshot.parkingBrake);
+  set(gear_, static_cast<int>((snapshot.switches & 4) != 0));
+  set(avionics_, static_cast<int>((snapshot.switches & 1) != 0));
+  int battery = (snapshot.switches & 2) != 0;
+  if (writable(battery_)) XPLMSetDatavi(battery_, &battery, 0, 1);
+  for (std::size_t i = 0; i < lights_.size(); ++i)
+    set(lights_[i], static_cast<int>((snapshot.pose.lightBits & (1u << i)) != 0));
+  for (std::size_t i = 0; i < radios_.size(); ++i) {
+    if (i == 4 || snapshot.radios[i] != 0) set(radios_[i], static_cast<int>(snapshot.radios[i]));
+  }
+}
+
+void SimulatorCockpit::mirror(const protocol::CockpitSnapshot& snapshot) {
+  if (!physics_.active()) return;
+  applyPose(snapshot.pose);
+  applySystems(snapshot);
+}
+
+bool SimulatorCockpit::applyControls(const protocol::FlightControls& remote, float blend) {
+  const auto count = std::clamp(integer(engines_), 0, static_cast<int>(remote.throttles.size()));
+  if (!input_.active()) {
+    if (!std::all_of(yoke_.begin(), yoke_.end(), writable) || (count > 0 && !writable(thrust_))) return false;
+    startControls_ = controls();
+    if (!input_.set("sim/operation/override/override_joystick", 1) ||
+        (count > 0 && !input_.set("sim/operation/override/override_throttles", 1)) ||
+        !input_.set("sim/operation/override/override_toe_brakes", 1)) {
+      input_.restore();
+      return false;
+    }
+  }
+  set(yoke_[0], std::lerp(startControls_.pitch, remote.pitch, blend));
+  set(yoke_[1], std::lerp(startControls_.roll, remote.roll, blend));
+  set(yoke_[2], std::lerp(startControls_.yaw, remote.yaw, blend));
+  set(brakes_[0], std::lerp(startControls_.leftBrake, remote.leftBrake, blend));
+  set(brakes_[1], std::lerp(startControls_.rightBrake, remote.rightBrake, blend));
+  set(trim_[0], std::lerp(startControls_.pitchTrim, remote.pitchTrim, blend));
+  set(trim_[1], std::lerp(startControls_.rollTrim, remote.rollTrim, blend));
+  set(trim_[2], std::lerp(startControls_.yawTrim, remote.yawTrim, blend));
+  if (count > 0) {
+    auto throttle = remote.throttles;
+    auto mixture = remote.mixtures;
+    auto prop = remote.propellers;
+    for (std::size_t i = 0; i < throttle.size(); ++i) {
+      throttle[i] = std::lerp(startControls_.throttles[i], throttle[i], blend);
+      mixture[i] = std::lerp(startControls_.mixtures[i], mixture[i], blend);
+      prop[i] = std::lerp(startControls_.propellers[i], prop[i], blend) * 500.0F;
+    }
+    XPLMSetDatavf(thrust_, throttle.data(), 0, count);
+    if (writable(mixture_)) XPLMSetDatavf(mixture_, mixture.data(), 0, count);
+    if (writable(prop_)) XPLMSetDatavf(prop_, prop.data(), 0, count);
+  }
+  return true;
+}
+
+void SimulatorCockpit::returnControls() { input_.restore(); }
+
+void SimulatorCockpit::restore(bool restorePose) {
+  returnControls();
+  if (saved_ && physics_.active() && restorePose) {
+    applyPose(saved_->pose);
+    applySystems(*saved_);
+  }
+  physics_.restore();
+  saved_.reset();
+}
+
+bool SimulatorCockpit::applyCommand(protocol::CockpitCommand id) {
+  for (const auto& binding : commands_) {
+    if (binding.id == id) {
+      XPLMCommandOnce(binding.ref);
+      return true;
+    }
+  }
+  return false;
+}
+}

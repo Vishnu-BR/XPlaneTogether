@@ -31,7 +31,9 @@ add_library(xpt_core STATIC
   plugin/core/src/Crc32.cpp
   plugin/protocol/src/Packet.cpp
   plugin/protocol/src/StateCodec.cpp
+  plugin/protocol/src/CockpitWire.cpp
   plugin/session/src/ControlOwnership.cpp
+  plugin/session/src/CockpitLink.cpp
   plugin/session/src/ModeTransition.cpp
   plugin/synchronization/src/Interpolator.cpp
   plugin/aircraft_profiles/src/AircraftProfile.cpp
@@ -67,7 +69,7 @@ if(XPT_BUILD_NETWORK)
     set_target_properties(xpt_network PROPERTIES POSITION_INDEPENDENT_CODE ON)
     set(XPT_HAS_DATA_CHANNEL ON)
 
-    add_executable(xpt_network_tester tools/network_tester/main.cpp)
+    add_executable(xpt_network_tester tools/network_tester/main.cpp tools/network_tester/CockpitFixture.cpp)
     target_link_libraries(xpt_network_tester PRIVATE xpt_network)
     set_target_properties(xpt_network_tester PROPERTIES
       OUTPUT_NAME XPlaneTogether-NetworkTester
@@ -99,6 +101,7 @@ if(XPT_BUILD_PLUGIN)
     plugin/xplane/LocalAircraft.cpp
     plugin/multiplayer/RemoteAircraft.cpp
     plugin/shared_cockpit/XPlaneDatarefs.cpp
+    plugin/shared_cockpit/SimulatorCockpit.cpp
     plugin/ui/NativeWindow.cpp
   )
   target_include_directories(XPlaneTogether PRIVATE
@@ -114,6 +117,7 @@ if(XPT_BUILD_PLUGIN)
     XPLM400=1 XPLM411=1 XPLM420=1 XPLM430=1 XPLM440=1
   )
   if(XPT_HAS_DATA_CHANNEL)
+    target_sources(XPlaneTogether PRIVATE plugin/shared_cockpit/SharedFlight.cpp)
     target_link_libraries(XPlaneTogether PRIVATE xpt_network)
     target_compile_definitions(XPlaneTogether PRIVATE XPT_HAS_DATA_CHANNEL=1)
   else()
@@ -172,6 +176,7 @@ if(XPT_BUILD_TESTS)
   add_executable(xpt_tests
     tests/TestMain.cpp
     tests/ProtocolTests.cpp
+    tests/CockpitTests.cpp
     tests/OwnershipTests.cpp
     tests/TransitionTests.cpp
     tests/InterpolationTests.cpp

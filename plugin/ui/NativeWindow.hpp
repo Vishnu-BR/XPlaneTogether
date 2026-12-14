@@ -8,7 +8,8 @@
 #include <vector>
 
 namespace xpt::ui {
-enum class Action { Create, Copy, Join, Apply, Disconnect, Count };
+enum class Action { Create, Copy, Join, Apply, Disconnect, Invite, Accept, Leave, Transfer, Reclaim, DeclineTransfer, Count };
+using ActionsEnabled = std::array<bool, static_cast<std::size_t>(Action::Count)>;
 
 class NativeWindow {
  public:
@@ -20,14 +21,16 @@ class NativeWindow {
   void hide();
   [[nodiscard]] bool visible() const;
   [[nodiscard]] bool valid() const noexcept { return window_ != nullptr; }
-  void update(std::vector<std::string> lines, std::array<bool, 5> enabled, std::string copyLabel);
+  void update(std::vector<std::string> lines, ActionsEnabled enabled, std::string copyLabel,
+              const char* transferLabel = "Request controls");
 
  private:
   XPLMWindowID window_{nullptr};
   std::function<void(Action)> onAction_;
   std::vector<std::string> lines_;
-  std::array<bool, 5> enabled_{};
+  ActionsEnabled enabled_{};
   std::string copyLabel_{"Copy invitation"};
+  const char* transferLabel_{"Request controls"};
   static void draw(XPLMWindowID window, void* refcon);
   static int mouse(XPLMWindowID window, int x, int y, XPLMMouseStatus status, void* refcon);
 };

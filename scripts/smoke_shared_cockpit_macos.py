@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Exercise shared cockpit in a parked stock C172 with a local fixture peer."""
+
+import argparse
+import urllib.error
+import urllib.parse
+from pathlib import Path
+
+from smoke_xplane_macos import FlightPeer, Simulator, clipboard, copy_code, eventually, put
+
+
+class CockpitSimulator(Simulator):
+    def dataref(self, name):
+        query = urllib.parse.urlencode({"filter[name]": name})
+        dataref, = self.api(f"/datarefs?{query}")["data"]
+        return self.api(f"/datarefs/{dataref['id']}/value")["data"]
+
+
+def verify_host(simulator, peer):
+    simulator.command("cockpit_invite")
+    peer.expect("COCKPIT_FIXTURE_ACTIVE", 14)
+    simulator.command("cockpit_controls")
+    peer.expect("COCKPIT_FIXTURE_CONTROLS", 10)
+    overrides = ("sim/operation/override/override_joystick",
+                 "sim/operation/override/override_throttles",
+                 "sim/operation/override/override_toe_brakes")
+    pitch = "sim/joystick/yoke_pitch_ratio"
+    eventually(lambda: all(simulator.dataref(ref) == 1 for ref in overrides) and simulator.dataref(pitch) > 0.08,
+               8, "guest pitch to drive the host")
+    simulator.command("cockpit_reclaim")
+    eventually(lambda: all(simulator.dataref(ref) == 0 for ref in overrides), 8, "host overrides released on reclaim")
+    simulator.command("cockpit_controls")
+    eventually(lambda: all(simulator.dataref(ref) == 1 for ref in overrides), 8, "second control handoff")
+    peer.close()
+    eventually(lambda: all(simulator.dataref(ref) == 0 for ref in overrides), 8, "host overrides released on disconnect")
+    print("PASS X-Plane host: guest pitch drove host, emergency reclaim and peer loss released controls", flush=True)
+
+
+def verify_guest(simulator, peer):
+    peer.expect("COCKPIT_FIXTURE_INVITED", 10)
+    path = "sim/operation/override/override_planepath"
+    latitude = "sim/flightmodel/position/latitude"
+    radio = "sim/cockpit2/radios/actuators/com1_frequency_hz_833"
+    starting_latitude = simulator.dataref(latitude)
+    starting_radio = simulator.dataref(radio)
+    if simulator.dataref(path)[0] != 0:
+        raise RuntimeError("Simulator already has a player-aircraft position override")
+    simulator.command("cockpit_accept")
+    peer.expect("COCKPIT_FIXTURE_ACTIVE", 14)
+    eventually(lambda: simulator.dataref(path)[0] == 1 and simulator.dataref(radio) == 123450
+               and abs(simulator.dataref(latitude) - starting_latitude) > 0.00008,
+               8, "guest aircraft and COM1 to follow the host")
+    leave_start = simulator.log_path.stat().st_size
+    simulator.command("cockpit_leave")
+    peer.expect("COCKPIT_FIXTURE_LEFT", 10)
+    eventually(lambda: simulator.dataref(path)[0] == 0 and
+               simulator.dataref(radio) == starting_radio and
+               abs(simulator.dataref(latitude) - starting_latitude) < 0.00004,
+               8, "guest position, COM1 and override to be restored on leave")
+    eventually(lambda: "Remote XPMP2 aircraft instanced for C172" in simulator.log_since(leave_start),
+               12, "Separate Aircraft traffic to return without reconnecting")
+    print("PASS X-Plane guest: position and COM1 mirrored and restored, separate traffic returned", flush=True)
+
+
+def smoke(simulator, binary, role):
+    start = simulator.log_path.stat().st_size
+    original = clipboard()
+    codes = set()
+    peer = FlightPeer(binary, "guest" if role == "host" else "host", mode="cockpit")
+    try:
+        simulator.command("create")
+        invitation = copy_code(simulator, original)
+        codes.add(invitation.encode())
+        peer.submit(invitation)
+        response = peer.expect("XPT1:")
+        codes.add(response.encode())
+        put(response.encode())
+        simulator.command("apply_response")
+        peer.expect("COCKPIT_FIXTURE_READY")
+        peer.expect("PARKED_C172_RECEIVED")
+        eventually(lambda: "Remote XPMP2 aircraft instanced for C172" in simulator.log_since(start),
+                   12, "separate C172 traffic to reach X-Plane")
+        if role == "host":
+            verify_host(simulator, peer)
+        else:
+            verify_guest(simulator, peer)
+    finally:
+        try:
+            peer.close()
+            try:
+                simulator.command("disconnect")
+            except urllib.error.URLError:
+                pass
+        finally:
+            if clipboard() in codes:
+                put(original)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("log", type=Path, help="Log.txt from a running X-Plane flight")
+    parser.add_argument("tester", type=Path, help="path to XPlaneTogether-NetworkTester")
+    parser.add_argument("--port", type=int, default=8086)
+    parser.add_argument("--role", choices=("host", "guest", "both"), default="both")
+    args = parser.parse_args()
+    simulator = CockpitSimulator(args.log, args.port)
+    roles = ("host", "guest") if args.role == "both" else (args.role,)
+    for role in roles:
+        smoke(simulator, args.tester.resolve(), role)
+
+
+if __name__ == "__main__":
+    main()

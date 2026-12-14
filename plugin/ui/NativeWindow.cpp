@@ -5,12 +5,18 @@
 namespace xpt::ui {
 namespace {
 struct Button { int x; int y; int width; const char* label; };
-constexpr std::array<Button, 5> buttons{{
+constexpr std::array<Button, static_cast<std::size_t>(Action::Count)> buttons{{
     {20, 63, 160, "Create session"},
     {190, 63, 160, "Copy invitation"},
     {20, 104, 160, "Join from clipboard"},
     {190, 104, 160, "Apply clipboard response"},
     {360, 104, 130, "Disconnect"},
+    {20, 170, 160, "Invite to my cockpit"},
+    {190, 170, 160, "Accept cockpit invite"},
+    {360, 170, 150, "Decline / Leave cockpit"},
+    {20, 211, 160, "Controls"},
+    {190, 211, 160, "Host emergency reclaim"},
+    {360, 211, 150, "Decline controls"},
 }};
 constexpr int kButtonHeight = 29;
 }
@@ -21,9 +27,9 @@ NativeWindow::NativeWindow(std::function<void(Action)> onAction) : onAction_(std
   XPLMCreateWindow_t params{};
   params.structSize = sizeof(params);
   params.left = left + (right - left - 530) / 2;
-  params.top = bottom + (top - bottom + 365) / 2;
+  params.top = bottom + (top - bottom + 465) / 2;
   params.right = params.left + 530;
-  params.bottom = params.top - 365;
+  params.bottom = params.top - 465;
   params.drawWindowFunc = &NativeWindow::draw;
   params.handleMouseClickFunc = &NativeWindow::mouse;
   params.refcon = this;
@@ -34,7 +40,7 @@ NativeWindow::NativeWindow(std::function<void(Action)> onAction) : onAction_(std
   if (window_) {
     XPLMSetWindowPositioningMode(window_, xplm_WindowPositionFree, -1);
     XPLMSetWindowTitle(window_, "XPlaneTogether");
-    XPLMSetWindowResizingLimits(window_, 530, 365, 530, 365);
+    XPLMSetWindowResizingLimits(window_, 530, 465, 530, 465);
   }
 }
 
@@ -47,10 +53,12 @@ void NativeWindow::show() {
 void NativeWindow::hide() { if (window_) XPLMSetWindowIsVisible(window_, 0); }
 bool NativeWindow::visible() const { return window_ && XPLMGetWindowIsVisible(window_) != 0; }
 
-void NativeWindow::update(std::vector<std::string> lines, std::array<bool, 5> enabled, std::string copyLabel) {
+void NativeWindow::update(std::vector<std::string> lines, ActionsEnabled enabled, std::string copyLabel,
+                          const char* transferLabel) {
   lines_ = std::move(lines);
   enabled_ = enabled;
   copyLabel_ = std::move(copyLabel);
+  transferLabel_ = transferLabel;
 }
 
 void NativeWindow::draw(XPLMWindowID window, void* refcon) {
@@ -61,16 +69,19 @@ void NativeWindow::draw(XPLMWindowID window, void* refcon) {
   float heading[]{0.35F, 0.85F, 1.0F};
   float body[]{0.94F, 0.94F, 0.97F};
   float inactive[]{0.53F, 0.57F, 0.62F};
-  XPLMDrawString(heading, left + 20, top - 44, "Separate Aircraft", nullptr, xplmFont_Proportional);
+  XPLMDrawString(heading, left + 20, top - 44, "Connection", nullptr, xplmFont_Proportional);
+  XPLMDrawString(heading, left + 20, top - 157, "Shared Cockpit", nullptr, xplmFont_Proportional);
   for (std::size_t i = 0; i < buttons.size(); ++i) {
     const auto& button = buttons[i];
     const int x = left + button.x;
     const int y = top - button.y;
     XPLMDrawTranslucentDarkBox(x, y, x + button.width, y - kButtonHeight);
-    XPLMDrawString(self.enabled_[i] ? heading : inactive, x + 8, y - 19,
-                   i == 1 ? self.copyLabel_.c_str() : button.label, nullptr, xplmFont_Proportional);
+    const char* label = button.label;
+    if (i == static_cast<std::size_t>(Action::Copy)) label = self.copyLabel_.c_str();
+    if (i == static_cast<std::size_t>(Action::Transfer)) label = self.transferLabel_;
+    XPLMDrawString(self.enabled_[i] ? heading : inactive, x + 8, y - 19, label, nullptr, xplmFont_Proportional);
   }
-  int y = top - 160;
+  int y = top - 265;
   int width = right - left - 40;
   for (const auto& line : self.lines_) {
     XPLMDrawString(body, left + 20, y, line.c_str(), &width, xplmFont_Proportional);

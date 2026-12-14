@@ -1,0 +1,117 @@
+#include "CockpitFixture.hpp"
+
+#include "networking/PeerTransport.hpp"
+#include "protocol/CockpitWire.hpp"
+#include "protocol/Packet.hpp"
+#include "protocol/StateCodec.hpp"
+#include "session/CockpitLink.hpp"
+
+#include <cmath>
+#include <iostream>
+#include <thread>
+
+int cockpitFixture(xpt::network::PeerTransport& peer, bool hostsCockpit) {
+  using namespace std::chrono_literals;
+  using namespace xpt::protocol;
+  using xpt::network::Channel;
+  using xpt::session::CockpitLink;
+  using Phase = xpt::session::CockpitPhase;
+  using Clock = std::chrono::steady_clock;
+  CockpitLink link;
+  std::optional<AircraftState> parked;
+  std::array<std::uint32_t, 5> sequence{};
+  bool wasActive = false;
+  bool reportedLeave = false;
+  bool ownershipReported = false;
+  bool requestedInvite = false;
+  Clock::time_point activeSince{};
+
+  const auto transmit = [&](Channel channel, Packet packet) {
+    packet.sequence = sequence[static_cast<std::size_t>(channel)]++;
+    peer.send(channel, encodePacket(packet));
+  };
+  const auto signal = [&](std::optional<CockpitSignal> message) {
+    if (message) transmit(Channel::Session, encodeCockpitSignal(*message));
+  };
+  std::cout << "COCKPIT_FIXTURE_READY" << std::endl;
+  const auto deadline = Clock::now() + 100s;
+  unsigned separateUpdates = 0;
+  while (Clock::now() < deadline && peer.stats().state == xpt::network::ConnectionState::Connected) {
+    const auto now = Clock::now();
+    for (int i = 0; i < 64; ++i) {
+      auto incoming = peer.receive();
+      if (!incoming) break;
+      auto packet = decodePacket(incoming->bytes);
+      if (!packet) continue;
+      if (packet->kind == MessageKind::AircraftState && !parked) {
+        auto pose = decodeAircraftState(packet->payload);
+        if (pose && pose->icaoType == "C172" && pose->onGround) {
+          parked = std::move(pose);
+          parked->latitudeDeg += 0.00025;
+          parked->linearVelocityMps = {};
+          std::cout << "PARKED_C172_RECEIVED" << std::endl;
+        }
+      } else if (packet->kind == MessageKind::SessionControl) {
+        auto message = decodeCockpitSignal(*packet);
+        if (!message) continue;
+        signal(link.receive(*message, now));
+        if (link.phase() == Phase::InviteReceived && !hostsCockpit) signal(link.answer(true, now));
+        if (link.phase() == Phase::Guest && link.transferPending()) signal(link.transferAction(now));
+      } else if (packet->kind == MessageKind::StateSnapshot && link.phase() == Phase::GuestPreparing &&
+                 cockpitId(packet->payload) == link.id() &&
+                 decodeCockpitSnapshot(std::span<const std::byte>(packet->payload).subspan(4))) {
+        signal(link.guestReady(now));
+      }
+    }
+    if (link.active() && !wasActive) {
+      activeSince = now;
+      wasActive = true;
+      std::cout << "COCKPIT_FIXTURE_ACTIVE" << std::endl;
+    }
+    if (link.guestFlying() && !ownershipReported) {
+      ownershipReported = true;
+      std::cout << "COCKPIT_FIXTURE_CONTROLS" << std::endl;
+      const std::array body{static_cast<std::byte>(CockpitCommand::FlapsDown)};
+      transmit(Channel::CockpitCommands, cockpitPacket(MessageKind::CockpitCommand, link.id(), link.epoch(), body));
+    }
+    if (wasActive && link.phase() == Phase::Independent && !reportedLeave) {
+      std::cout << "COCKPIT_FIXTURE_LEFT" << std::endl;
+      reportedLeave = true;
+    }
+    if (parked && !link.receivingPose()) {
+      Packet packet;
+      packet.kind = MessageKind::AircraftState;
+      packet.payload = encodeAircraftState(*parked);
+      transmit(Channel::Position, std::move(packet));
+      ++separateUpdates;
+    }
+    if (hostsCockpit && separateUpdates >= 15 && !requestedInvite) {
+      requestedInvite = true;
+      signal(link.invite(0x173721u, "Aircraft/Laminar Research/Cessna 172 SP/Cessna_172SP.acf", now));
+      std::cout << "COCKPIT_FIXTURE_INVITED" << std::endl;
+    }
+    if (parked && link.publishingPose()) {
+      CockpitSnapshot snapshot;
+      snapshot.pose = *parked;
+      if (wasActive) {
+        const double elapsed = std::chrono::duration<double>(now - activeSince).count();
+        snapshot.pose.latitudeDeg += 0.00008 * std::sin(elapsed);
+      }
+      snapshot.parkingBrake = 1.0F;
+      snapshot.mixture = 1.0F;
+      snapshot.radios = {123450, 124000, 11300, 11010, 1200};
+      transmit(Channel::Snapshots, cockpitPacket(MessageKind::StateSnapshot, link.id(), link.epoch(),
+                                                 encodeCockpitSnapshot(snapshot)));
+    }
+    if (link.phase() == Phase::Guest && link.guestFlying()) {
+      FlightControls controls;
+      controls.pitch = 0.22F;
+      controls.mixtures.fill(1.0F);
+      transmit(Channel::FlightControls, cockpitPacket(MessageKind::FlightControls, link.id(), link.epoch(),
+                                                      encodeFlightControls(controls)));
+    }
+    signal(link.tick(now));
+    std::this_thread::sleep_for(40ms);
+  }
+  return wasActive ? 0 : 1;
+}

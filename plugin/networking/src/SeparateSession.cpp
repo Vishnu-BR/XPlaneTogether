@@ -9,6 +9,17 @@ namespace xpt::network {
 namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
+
+std::optional<Channel> forCockpitKind(protocol::MessageKind kind) {
+  using Kind = protocol::MessageKind;
+  switch (kind) {
+    case Kind::SessionControl: return Channel::Session;
+    case Kind::CockpitCommand: return Channel::CockpitCommands;
+    case Kind::FlightControls: return Channel::FlightControls;
+    case Kind::StateSnapshot: return Channel::Snapshots;
+    default: return std::nullopt;
+  }
+}
 }
 
 SeparateSession::SeparateSession(std::vector<std::string> stunServers)
@@ -31,11 +42,27 @@ SessionView SeparateSession::view() const {
 
 std::optional<sync::TimedAircraftState> SeparateSession::receiveAircraft() { return inbound_.tryPop(); }
 
+bool SeparateSession::sendCockpit(protocol::Packet packet, std::uint32_t generation) {
+  const auto channel = forCockpitKind(packet.kind);
+  if (!channel || packet.payload.empty() || packet.payload.size() > 512) return false;
+  TimedCockpitPacket timed{std::move(packet), Clock::now(), generation};
+  if (*channel == Channel::FlightControls) return controlsOut_.pushLatest(std::move(timed));
+  if (*channel == Channel::Snapshots) return stateOut_.pushLatest(std::move(timed));
+  return commandsOut_.tryPush(std::move(timed));
+}
+
+std::optional<TimedCockpitPacket> SeparateSession::receiveCockpit() {
+  if (auto command = commandsIn_.tryPop()) return command;
+  if (auto state = stateIn_.tryPop()) return state;
+  return controlsIn_.tryPop();
+}
+
 void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& stunServers) {
   SessionView current;
   std::unique_ptr<PeerTransport> peer;
-  protocol::SequenceTracker remoteSequence;
-  std::uint32_t sequence = 0;
+  std::array<protocol::SequenceTracker, 5> remoteSequence;
+  std::array<std::uint32_t, 5> sequence{};
+  std::optional<TimedCockpitPacket> pendingCommand;
   Clock::time_point deadline;
   Clock::time_point nextStats;
 
@@ -47,8 +74,12 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
     current = {.generation = current.generation + 1};
     publishView();
     peer.reset();
-    remoteSequence.reset();
-    sequence = 0;
+    for (auto& tracker : remoteSequence) tracker.reset();
+    sequence.fill(0);
+    pendingCommand.reset();
+    for (auto* queue : {&commandsOut_, &controlsOut_, &stateOut_, &commandsIn_, &controlsIn_, &stateIn_}) {
+      while (queue->tryPop()) {}
+    }
     while (inbound_.tryPop()) {}
     (void)outbound_.tryPop();
   };
@@ -117,10 +148,30 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
       }
 
       if (peer && current.phase == SessionPhase::Connected) {
+        const auto sendCockpitPacket = [&](TimedCockpitPacket& timed, Channel channel) {
+          if (timed.generation != current.generation) return true;
+          const auto index = static_cast<std::size_t>(channel);
+          timed.packet.sequence = sequence[index];
+          if (!peer->send(channel, protocol::encodePacket(timed.packet))) return false;
+          ++sequence[index];
+          return true;
+        };
+        for (int i = 0; i < 8; ++i) {
+          if (!pendingCommand) pendingCommand = commandsOut_.tryPop();
+          if (!pendingCommand) break;
+          if (now - pendingCommand->receivedAt <= 3s &&
+              !sendCockpitPacket(*pendingCommand, *forCockpitKind(pendingCommand->packet.kind))) break;
+          pendingCommand.reset();
+        }
+        if (auto controls = controlsOut_.tryPop(); controls && now - controls->receivedAt <= 250ms)
+          sendCockpitPacket(*controls, Channel::FlightControls);
+        if (auto state = stateOut_.tryPop(); state && now - state->receivedAt <= 250ms)
+          sendCockpitPacket(*state, Channel::Snapshots);
+
         if (const auto aircraft = outbound_.tryPop()) {
           protocol::Packet packet;
           packet.kind = protocol::MessageKind::AircraftState;
-          packet.sequence = sequence++;
+          packet.sequence = sequence[static_cast<std::size_t>(Channel::Position)]++;
           packet.monotonicNanos = static_cast<std::uint64_t>(
               std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count());
           packet.payload = protocol::encodeAircraftState(*aircraft);
@@ -129,13 +180,23 @@ void SeparateSession::run(std::stop_token stop, const std::vector<std::string>& 
         for (int i = 0; i < 64; ++i) {
           auto incoming = peer->receive();
           if (!incoming) break;
-          if (incoming->channel != Channel::Position || now - incoming->receivedAt > 500ms) continue;
-          const auto packet = protocol::decodePacket(incoming->bytes);
-          if (!packet || packet->kind != protocol::MessageKind::AircraftState ||
-              packet->flags != 0 || packet->ownershipEpoch != 0) continue;
-          auto aircraft = protocol::decodeAircraftState(packet->payload);
-          if (aircraft && remoteSequence.accept(packet->sequence))
-            inbound_.pushLatest({incoming->receivedAt, std::move(*aircraft)});
+          const auto channel = incoming->channel;
+          const auto maxAge = (channel == Channel::Session || channel == Channel::CockpitCommands) ? 3s : 500ms;
+          if (now - incoming->receivedAt > maxAge || incoming->bytes.size() > 544) continue;
+          auto packet = protocol::decodePacket(incoming->bytes);
+          if (!packet || packet->flags != 0) continue;
+          auto& tracker = remoteSequence[static_cast<std::size_t>(channel)];
+          if (channel == Channel::Position) {
+            if (packet->kind != protocol::MessageKind::AircraftState || packet->ownershipEpoch != 0) continue;
+            auto aircraft = protocol::decodeAircraftState(packet->payload);
+            if (aircraft && tracker.accept(packet->sequence))
+              inbound_.pushLatest({incoming->receivedAt, std::move(*aircraft)});
+          } else if (forCockpitKind(packet->kind) == channel && tracker.accept(packet->sequence)) {
+            TimedCockpitPacket timed{std::move(*packet), incoming->receivedAt, current.generation};
+            if (channel == Channel::FlightControls) controlsIn_.pushLatest(std::move(timed));
+            else if (channel == Channel::Snapshots) stateIn_.pushLatest(std::move(timed));
+            else if (!commandsIn_.tryPush(std::move(timed))) throw std::runtime_error("Cockpit command queue full");
+          }
         }
       }
     } catch (const std::exception& error) {

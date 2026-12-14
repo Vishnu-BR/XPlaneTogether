@@ -53,9 +53,9 @@ class Simulator:
 
 
 class FlightPeer:
-    def __init__(self, binary, role):
+    def __init__(self, binary, role, mode="flight"):
         self.proc = subprocess.Popen(
-            [binary, f"flight-{role}"], stdin=subprocess.PIPE,
+            [binary, f"{mode}-{role}"], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
         self.lines = queue.Queue()
@@ -68,6 +68,7 @@ class FlightPeer:
 
     def expect(self, prefix, timeout=35):
         deadline = time.monotonic() + timeout
+        last_line = None
         try:
             while time.monotonic() < deadline:
                 line = self.lines.get(timeout=max(0, deadline - time.monotonic()))
@@ -75,9 +76,10 @@ class FlightPeer:
                     break
                 if line.startswith(prefix):
                     return line
+                last_line = line
         except queue.Empty:
             pass
-        raise RuntimeError(f"Flight peer did not report {prefix}")
+        raise RuntimeError(f"Peer did not report {prefix}. Last output: {last_line}")
 
     def submit(self, code):
         self.proc.stdin.write(code + "\n")

@@ -11,6 +11,17 @@ Separate Aircraft uses one encrypted WebRTC connection with manual invitation an
 
 Place optional authorized OBJ8 CSL packages under `Resources/CSL` inside the plugin folder. The session can exchange aircraft state at any distance. The peer model appears within 100 km. **Disconnect** removes the peer aircraft and closes the session.
 
+## Shared Cockpit preview
+
+Install the preview on both computers. Start a Separate Aircraft session with both players stopped on the ground within 1 km of each other in the same stock aircraft variant. The local simulator smoke test uses the stock Cessna 172 SP with steam gauges.
+
+1. The player who will run the authoritative simulation selects **Invite to my cockpit**. The other player selects **Accept cockpit invite**.
+2. Once the panel shows who is hosting and flying, each player can use their own cockpit view. The host continues running the flight physics. The guest receives the aircraft position, attitude and baseline cockpit state.
+3. The guest can select **Request controls** and the host can select **Offer controls**. The guest can then **Accept controls** or **Decline controls**. While flying, the guest can **Return controls**. The host can use **Host emergency reclaim** at any time during a shared flight. These actions can also be bound in X-Plane's keyboard settings.
+4. Either player can select **Decline / Leave cockpit** to restore the guest's parked flight and return to Separate Aircraft over the existing connection.
+
+See [TEST_RESULTS.md](TEST_RESULTS.md) for results and [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for preview limits.
+
 Build on macOS:
 
 ```sh
