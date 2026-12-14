@@ -1,0 +1,25 @@
+aircraft,variant,icao,status,notes
+Aero-Works Aerolite 103,Aerolite_103,ULAC,IMPLEMENTED,Baseline external state profile; simulator testing pending
+Airbus A330-300,A330,A333,IMPLEMENTED,Baseline external state profile; cockpit mapping pending
+Airbus A330-300,A330_AI,A333,IMPLEMENTED,AI variant; external rendering only
+BETA Technologies Alia-250,ALIA-250,ALIA,IMPLEMENTED,Baseline external state profile; aircraft-specific controls pending
+Beechcraft Baron 58,Baron_58,BE58,IMPLEMENTED,Baseline external state profile; simulator testing pending
+Beechcraft King Air C90B,C90B,C90B,IMPLEMENTED,Baseline external state profile; simulator testing pending
+Boeing 737-800,b738,B738,IMPLEMENTED,Baseline external state profile; cockpit mapping pending
+Cessna 172 SP,Cessna_172SP,C172,IMPLEMENTED,Baseline external state profile; simulator testing pending
+Cessna 172 SP,Cessna_172SP_G1000,C172,IMPLEMENTED,G1000 avionics mapping pending
+Cessna 172 SP,Cessna_172SP_seaplane,C172,IMPLEMENTED,Float animation validation pending
+Cessna Citation X,Cessna_CitationX,C750,IMPLEMENTED,Baseline external state profile; cockpit mapping pending
+Cirrus SR22,Cirrus SR22,SR22,IMPLEMENTED,Baseline external state profile; simulator testing pending
+Cirrus Vision SF50,CirrusSF50,SF50,IMPLEMENTED,Baseline external state profile; simulator testing pending
+Grumman F-14 Tomcat,F-14D,F14,IMPLEMENTED,Baseline external state profile; aircraft-specific controls pending
+Lancair Evolution,N844X,EVOP,IMPLEMENTED,Baseline external state profile; simulator testing pending
+McDonnell Douglas F-4 Phantom II,F-4,F4,IMPLEMENTED,Baseline external state profile; aircraft-specific controls pending
+McDonnell Douglas MD-82,MD80,MD82,IMPLEMENTED,Baseline external state profile; cockpit mapping pending
+Piper PA-18 Super Cub,PA-18-150,PA18,IMPLEMENTED,Baseline external state profile; simulator testing pending
+Robinson R22 Beta II,Robinson R22 Beta II,R22,IMPLEMENTED,Collective profile present; simulator testing pending
+Robinson R22 Beta II,Robinson R22 Beta II_mariner,R22,IMPLEMENTED,Float/rotor validation pending
+Schleicher ASK 21,ASK21,ASK2,IMPLEMENTED,Glider controls profile; simulator testing pending
+Sikorsky S-76,S-76C,S76,IMPLEMENTED,Collective profile present; cockpit mapping pending
+Stinson L-5 Sentinel,L5_Sentinel,L5,IMPLEMENTED,Baseline external state profile; simulator testing pending
+Van's Aircraft RV-10,RV-10,RV10,IMPLEMENTED,Baseline external state profile; simulator testing pending

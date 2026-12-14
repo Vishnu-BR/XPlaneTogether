@@ -1,0 +1,88 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace xpt::protocol {
+
+constexpr std::uint16_t kProtocolVersion = 1;
+constexpr std::uint32_t kMagic = 0x58505431u;  // XPT1
+constexpr std::size_t kMaxPayloadBytes = 64 * 1024;
+
+enum class MessageKind : std::uint8_t {
+  Hello = 1,
+  AircraftState = 2,
+  FlightControls = 3,
+  CockpitCommand = 4,
+  StateSnapshot = 5,
+  SessionControl = 6,
+  Ping = 7,
+  Pong = 8,
+};
+
+struct Packet {
+  MessageKind kind{MessageKind::Hello};
+  std::uint8_t flags{0};
+  std::uint32_t sequence{0};
+  std::uint32_t ownershipEpoch{0};
+  std::uint64_t monotonicNanos{0};
+  std::vector<std::byte> payload;
+};
+
+struct AircraftState {
+  double latitudeDeg{0.0};
+  double longitudeDeg{0.0};
+  double altitudeMslM{0.0};
+  float pitchDeg{0.0F};
+  float rollDeg{0.0F};
+  float headingDeg{0.0F};
+  std::array<float, 3> linearVelocityMps{};
+  std::array<float, 3> angularVelocityRadps{};
+  float gearRatio{0.0F};
+  float flapRatio{0.0F};
+  float spoilerRatio{0.0F};
+  float throttleRatio{0.0F};
+  std::uint32_t lightBits{0};
+  std::uint32_t engineBits{0};
+  bool onGround{false};
+  std::string icaoType;
+  std::string livery;
+};
+
+struct FlightControls {
+  float pitch{-0.0F};
+  float roll{0.0F};
+  float yaw{0.0F};
+  std::array<float, 8> throttles{};
+  std::array<float, 8> mixtures{};
+  std::array<float, 8> propellers{};
+  float leftBrake{0.0F};
+  float rightBrake{0.0F};
+  float pitchTrim{0.0F};
+  float rollTrim{0.0F};
+  float yawTrim{0.0F};
+  float collective{0.0F};
+};
+
+enum class CockpitCommand : std::uint16_t {
+  GearToggle = 1,
+  FlapsUp,
+  FlapsDown,
+  SpeedbrakeToggle,
+  ParkingBrakeToggle,
+  AutopilotDisconnect,
+  HeadingSync,
+  AltitudeSync,
+  StarterEngage1,
+  StarterEngage2,
+  BatteryToggle,
+  BeaconToggle,
+  StrobeToggle,
+  LandingLightsToggle,
+  TaxiLightsToggle,
+};
+
+}

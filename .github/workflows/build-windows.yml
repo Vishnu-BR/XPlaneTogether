@@ -1,0 +1,49 @@
+name: Build Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows-x64:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: 01f602195983451bc83e72f4214af2cbc495aa94
+      - name: Install static OpenSSL
+        shell: pwsh
+        run: vcpkg install openssl:x64-windows-static
+      - name: Configure
+        shell: pwsh
+        run: >-
+          cmake -S . -B build/windows -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          -DXPT_BUILD_PLUGIN=ON
+          -DXPT_BUILD_NETWORK=ON
+          -DXPT_ENABLE_XPMP2=ON
+      - name: Build and test
+        shell: pwsh
+        run: |
+          cmake --build build/windows --parallel
+          ctest --test-dir build/windows --output-on-failure
+      - name: Stage packages
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/windows/package/NetworkTester | Out-Null
+          Copy-Item build/windows/XPlaneTogether-NetworkTester.exe build/windows/package/NetworkTester/
+          Compress-Archive build/windows/package/XPlaneTogether/* build/windows/XPlaneTogether-Windows.zip
+          Compress-Archive build/windows/package/NetworkTester/* build/windows/XPlaneTogether-NetworkTester-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XPlaneTogether-Windows-x64
+          path: |
+            build/windows/XPlaneTogether-Windows.zip
+            build/windows/XPlaneTogether-NetworkTester-Windows.zip

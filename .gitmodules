@@ -1,0 +1,9 @@
+[submodule "dependencies/xpsdk"]
+	path = dependencies/xpsdk
+	url = https://github.com/X-Plane/xpsdk.git
+[submodule "dependencies/XPMP2"]
+	path = dependencies/XPMP2
+	url = https://github.com/TwinFan/XPMP2.git
+[submodule "dependencies/libdatachannel"]
+	path = dependencies/libdatachannel
+	url = https://github.com/paullouisageneau/libdatachannel.git

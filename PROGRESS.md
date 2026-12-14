@@ -1,0 +1,28 @@
+# Progress
+
+Updated: 2026-12-14 IST
+
+| Milestone | Status | Evidence / remaining work |
+|---|---|---|
+| M0 environment and project | BUILD VERIFIED | X-Plane 12.4.4-r2 located; 24 installed `.acf` files enumerated; CMake 4.3.4, Ninja 1.13.2, Apple Clang 21 |
+| M1 plugin foundation and menu | BUILD VERIFIED | ARM64 `.xpl` exports all entry points and loaded in X-Plane; enable/window interaction still pending |
+| M2 encrypted P2P tester | TESTED | Two local libdatachannel peers completed ICE/DTLS/SCTP and delivered a binary message |
+| M3 P2P plugin integration | IN PROGRESS | Transport links into plugin; interactive UI/session controller not yet connected |
+| M4 separate-aircraft rendering | IMPLEMENTED | XPMP2 subclass and animation setters compile; XPMP2 init/CSL/runtime test pending |
+| M5 smooth formation/animations | IMPLEMENTED | Interpolation and bounded extrapolation tested; simulator/CSL validation pending |
+| M6 shared-cockpit engine | IN PROGRESS | Protocol, host model, command allow-list foundation, and override guard exist; mappings/snapshots incomplete |
+| M7 control transfer/recovery | IMPLEMENTED | Acknowledged ownership epochs and host reclaim tested; simulator input handoff pending |
+| M8 default-aircraft profiles | IN PROGRESS | Runtime discovery and baseline mappings exist for installed defaults; aircraft-specific validation pending |
+| M9 ground mode switching | IMPLEMENTED | Recoverable transition state machine tested; X-Plane loading/application integration pending |
+| M10 airborne switching | NOT STARTED | Requires proven ground transitions and two-computer simulator tests |
+| M11 complete UI/diagnostics | IN PROGRESS | Native status window compiles; interactive controls and full metrics pending |
+| M12 reliability/tests | IN PROGRESS | 12 simulator-independent tests pass; reconnect/load/thread stress tests pending |
+| M13 Mac/Windows builds | IN PROGRESS | ARM64 Mac build verified; Windows GitHub Actions workflow written but not run |
+| M14 packaging | IN PROGRESS | macOS packaging script present; signing/notarization and Windows artifact pending |
+| M15 two-computer flight | NOT STARTED | Requires friend/Windows build and simulator testing |
+
+Pinned sources:
+
+- X-Plane SDK `xpsdk_4.4.0-r2` / `ed88aed734106466436ba9efd9a87332fbd9808e`
+- XPMP2 `v3.8.0` / `bdad266b0c0a77733378f6ad783a013c7247a87c`
+- libdatachannel `v0.24.6` / `6b1e2e620f1e37f0eafeee702eaea0043cb305fd`
