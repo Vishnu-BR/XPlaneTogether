@@ -17,8 +17,14 @@ constexpr std::array<Button, static_cast<std::size_t>(Action::Count)> buttons{{
     {20, 211, 160, "Controls"},
     {190, 211, 160, "Host emergency reclaim"},
     {360, 211, 150, "Decline controls"},
+    {20, 252, 160, "Ask to join peer"},
+    {190, 252, 160, "Leave into formation"},
+    {360, 252, 150, "Leave at airport"},
     {360, 63, 150, "Shared 737 FMC / MCP"},
     {360, 133, 150, "Shared route and systems"},
+    {20, 133, 160, "Network details"},
+    {190, 133, 160, "Settings"},
+    {360, 63, 150, "Reconnect"},
 }};
 constexpr int kButtonHeight = 29;
 }
@@ -29,9 +35,9 @@ NativeWindow::NativeWindow(std::function<void(Action)> onAction) : onAction_(std
   XPLMCreateWindow_t params{};
   params.structSize = sizeof(params);
   params.left = left + (right - left - 530) / 2;
-  params.top = bottom + (top - bottom + 465) / 2;
+  params.top = bottom + (top - bottom + 520) / 2;
   params.right = params.left + 530;
-  params.bottom = params.top - 465;
+  params.bottom = params.top - 520;
   params.drawWindowFunc = &NativeWindow::draw;
   params.handleMouseClickFunc = &NativeWindow::mouse;
   params.refcon = this;
@@ -42,7 +48,7 @@ NativeWindow::NativeWindow(std::function<void(Action)> onAction) : onAction_(std
   if (window_) {
     XPLMSetWindowPositioningMode(window_, xplm_WindowPositionFree, -1);
     XPLMSetWindowTitle(window_, "XPlaneTogether");
-    XPLMSetWindowResizingLimits(window_, 530, 465, 530, 465);
+    XPLMSetWindowResizingLimits(window_, 530, 520, 530, 520);
   }
 }
 
@@ -56,12 +62,13 @@ void NativeWindow::hide() { if (window_) XPLMSetWindowIsVisible(window_, 0); }
 bool NativeWindow::visible() const { return window_ && XPLMGetWindowIsVisible(window_) != 0; }
 
 void NativeWindow::update(std::vector<std::string> lines, ActionsEnabled enabled, std::string copyLabel,
-                          const char* transferLabel, const char* acceptLabel) {
+                          const char* transferLabel, const char* acceptLabel, const char* formationLabel) {
   lines_ = std::move(lines);
   enabled_ = enabled;
   copyLabel_ = std::move(copyLabel);
   transferLabel_ = transferLabel;
   acceptLabel_ = acceptLabel;
+  formationLabel_ = formationLabel;
 }
 
 void NativeWindow::draw(XPLMWindowID window, void* refcon) {
@@ -84,9 +91,10 @@ void NativeWindow::draw(XPLMWindowID window, void* refcon) {
     if (i == static_cast<std::size_t>(Action::Copy)) label = self.copyLabel_.c_str();
     if (i == static_cast<std::size_t>(Action::Transfer)) label = self.transferLabel_;
     if (i == static_cast<std::size_t>(Action::Accept)) label = self.acceptLabel_;
+    if (i == static_cast<std::size_t>(Action::LeaveFormation)) label = self.formationLabel_;
     XPLMDrawString(self.enabled_[i] ? heading : inactive, x + 8, y - 19, label, nullptr, xplmFont_Proportional);
   }
-  int y = top - 265;
+  int y = top - 305;
   int width = right - left - 40;
   for (const auto& line : self.lines_) {
     XPLMDrawString(body, left + 20, y, line.c_str(), &width, xplmFont_Proportional);

@@ -28,6 +28,7 @@ if(MINGW)
 endif()
 
 add_library(xpt_core STATIC
+  plugin/config/src/Settings.cpp
   plugin/core/src/Crc32.cpp
   plugin/protocol/src/Packet.cpp
   plugin/protocol/src/StateCodec.cpp
@@ -35,8 +36,13 @@ add_library(xpt_core STATIC
   plugin/protocol/src/B738AvionicsWire.cpp
   plugin/protocol/src/Sf50Wire.cpp
   plugin/protocol/src/CockpitPanelWire.cpp
+  plugin/protocol/src/SessionWire.cpp
+  plugin/protocol/src/EnvironmentWire.cpp
+  plugin/protocol/src/NativeFlightPlanWire.cpp
   plugin/session/src/ControlOwnership.cpp
   plugin/session/src/CockpitLink.cpp
+  plugin/session/src/FlightTransitionGeometry.cpp
+  plugin/networking/src/ConnectionHealth.cpp
   plugin/session/src/B738LeverSync.cpp
   plugin/session/src/ModeTransition.cpp
   plugin/synchronization/src/Interpolator.cpp
@@ -109,10 +115,12 @@ if(XPT_BUILD_PLUGIN)
     plugin/shared_cockpit/B738Avionics.cpp
     plugin/shared_cockpit/Sf50Cockpit.cpp
     plugin/shared_cockpit/ExpandedPanel.cpp
+    plugin/shared_cockpit/NavigationMirror.cpp
     plugin/shared_cockpit/SimulatorCockpit.cpp
     plugin/ui/NativeWindow.cpp
     plugin/ui/B738FmcWindow.cpp
     plugin/ui/CockpitRouteWindow.cpp
+    plugin/ui/SettingsWindow.cpp
   )
   target_include_directories(XPlaneTogether PRIVATE
     plugin
@@ -127,7 +135,7 @@ if(XPT_BUILD_PLUGIN)
     XPLM400=1 XPLM411=1 XPLM420=1 XPLM430=1 XPLM440=1
   )
   if(XPT_HAS_DATA_CHANNEL)
-    target_sources(XPlaneTogether PRIVATE plugin/shared_cockpit/SharedFlight.cpp)
+    target_sources(XPlaneTogether PRIVATE plugin/shared_cockpit/SharedFlight.cpp plugin/xplane/EnvironmentSync.cpp)
     target_link_libraries(XPlaneTogether PRIVATE xpt_network)
     target_compile_definitions(XPlaneTogether PRIVATE XPT_HAS_DATA_CHANNEL=1)
   else()

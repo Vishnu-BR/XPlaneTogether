@@ -1,12 +1,14 @@
 #pragma once
 
 #include "protocol/CockpitWire.hpp"
+#include "session/FlightTransitionGeometry.hpp"
 
 #include <chrono>
 
 namespace xpt::session {
 enum class CockpitPhase {
-  Independent, InviteSent, InviteReceived, GuestLoading, HostPreparing, GuestPreparing, GuestReady, Host, Guest
+  Independent, JoinRequestSent, JoinRequested, InviteSent, InviteReceived, GuestLoading,
+  HostPreparing, GuestPreparing, GuestReady, Host, Guest
 };
 
 // Simulator-independent peer agreement. X-Plane reports guest readiness after applying the first snapshot.
@@ -16,7 +18,8 @@ class CockpitLink {
   using Signal = protocol::CockpitSignal;
   using Verb = protocol::CockpitVerb;
 
-  std::optional<Signal> invite(std::uint32_t id, std::string airframe, Time now);
+  std::optional<Signal> invite(std::uint32_t id, std::string airframe, Time now, EntryMode mode = EntryMode::Parked);
+  std::optional<Signal> requestJoin(std::uint32_t id, Time now);
   std::optional<Signal> answer(bool accept, Time now);
   std::optional<Signal> loadAircraft(Time now);
   std::optional<Signal> guestReady(Time now);
@@ -36,6 +39,7 @@ class CockpitLink {
   [[nodiscard]] bool transferPending() const { return offered_; }
   [[nodiscard]] bool controlsRequested() const { return requested_; }
   [[nodiscard]] const std::string& airframe() const { return airframe_; }
+  [[nodiscard]] EntryMode entryMode() const { return entryMode_; }
   [[nodiscard]] bool active() const { return phase_ == CockpitPhase::Host || phase_ == CockpitPhase::Guest; }
   [[nodiscard]] bool receivingPose() const;
   [[nodiscard]] bool publishingPose() const;
@@ -50,6 +54,7 @@ class CockpitLink {
   std::uint32_t id_{};
   std::uint32_t epoch_{};
   std::string airframe_;
+  EntryMode entryMode_{EntryMode::Parked};
   Time phaseDeadline_{};
   Time lastPeer_{};
   Time nextHeartbeat_{};

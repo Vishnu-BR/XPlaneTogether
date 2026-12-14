@@ -12,25 +12,36 @@ bool newer(std::uint32_t sequence, std::uint32_t previous) {
 }
 
 CockpitLink::Signal CockpitLink::signal(Verb verb) const {
-  return {verb, id_, epoch_, verb == Verb::Invite ? airframe_ : std::string{}};
+  return {verb, id_, epoch_, verb == Verb::Invite || verb == Verb::InviteAirborne ? airframe_ : std::string{}};
 }
 
 void CockpitLink::setPhase(Phase phase, Time now) {
   phase_ = phase;
   if (phase == Phase::GuestLoading) phaseDeadline_ = now + 90s;
-  else if (phase == Phase::InviteReceived || phase == Phase::InviteSent) phaseDeadline_ = now + 30s;
+  else if (phase == Phase::InviteReceived || phase == Phase::InviteSent ||
+           phase == Phase::JoinRequested || phase == Phase::JoinRequestSent) phaseDeadline_ = now + 30s;
   else phaseDeadline_ = now + 6s;
   lastPeer_ = now;
   nextHeartbeat_ = now;
 }
 
-std::optional<CockpitLink::Signal> CockpitLink::invite(std::uint32_t id, std::string airframe, Time now) {
-  if (phase_ != Phase::Independent || id == 0 || airframe.empty()) return std::nullopt;
+std::optional<CockpitLink::Signal> CockpitLink::invite(std::uint32_t id, std::string airframe, Time now, EntryMode mode) {
+  if (id == 0 || airframe.empty() || (phase_ != Phase::Independent &&
+      (phase_ != Phase::JoinRequested || id != id_ || now >= phaseDeadline_))) return std::nullopt;
   id_ = id;
   epoch_ = 1;
   airframe_ = std::move(airframe);
+  entryMode_ = mode;
   setPhase(Phase::InviteSent, now);
-  return signal(Verb::Invite);
+  return signal(mode == EntryMode::Airborne ? Verb::InviteAirborne : Verb::Invite);
+}
+
+std::optional<CockpitLink::Signal> CockpitLink::requestJoin(std::uint32_t id, Time now) {
+  if (phase_ != Phase::Independent || id == 0) return std::nullopt;
+  id_ = id;
+  epoch_ = 1;
+  setPhase(Phase::JoinRequestSent, now);
+  return signal(Verb::RequestJoin);
 }
 
 std::optional<CockpitLink::Signal> CockpitLink::answer(bool accept, Time now) {
@@ -41,7 +52,8 @@ std::optional<CockpitLink::Signal> CockpitLink::answer(bool accept, Time now) {
 }
 
 std::optional<CockpitLink::Signal> CockpitLink::loadAircraft(Time now) {
-  if (phase_ != Phase::InviteReceived || now >= phaseDeadline_) return std::nullopt;
+  if (phase_ != Phase::InviteReceived || entryMode_ != EntryMode::Parked || now >= phaseDeadline_)
+    return std::nullopt;
   setPhase(Phase::GuestLoading, now);
   return signal(Verb::LoadingAircraft);
 }
@@ -53,11 +65,23 @@ std::optional<CockpitLink::Signal> CockpitLink::guestReady(Time now) {
 }
 
 std::optional<CockpitLink::Signal> CockpitLink::receive(const Signal& message, Time now) {
-  if (message.verb == Verb::Invite) {
+  if (message.verb == Verb::RequestJoin) {
     if (phase_ == Phase::Independent && message.cockpit != 0 && message.epoch == 1) {
       id_ = message.cockpit;
       epoch_ = message.epoch;
+      setPhase(Phase::JoinRequested, now);
+    } else if (message.cockpit != id_) {
+      return Signal{Verb::Leave, message.cockpit, message.epoch, {}};
+    }
+    return std::nullopt;
+  }
+  if (message.verb == Verb::Invite || message.verb == Verb::InviteAirborne) {
+    const bool response = phase_ == Phase::JoinRequestSent && message.cockpit == id_ && now < phaseDeadline_;
+    if ((phase_ == Phase::Independent || response) && message.cockpit != 0 && message.epoch == 1) {
+      id_ = message.cockpit;
+      epoch_ = message.epoch;
       airframe_ = message.airframe;
+      entryMode_ = message.verb == Verb::InviteAirborne ? EntryMode::Airborne : EntryMode::Parked;
       setPhase(Phase::InviteReceived, now);
     } else if (phase_ == Phase::InviteSent) {
       return Signal{Verb::Leave, message.cockpit, message.epoch, {}};
@@ -82,7 +106,7 @@ std::optional<CockpitLink::Signal> CockpitLink::receive(const Signal& message, T
     return std::nullopt;
   }
   if (message.epoch != epoch_) return std::nullopt;
-  if (phase_ == Phase::InviteSent && message.verb == Verb::LoadingAircraft &&
+  if (phase_ == Phase::InviteSent && entryMode_ == EntryMode::Parked && message.verb == Verb::LoadingAircraft &&
       now < phaseDeadline_ && !loadingExtensionUsed_) {
     phaseDeadline_ = now + 90s;
     loadingExtensionUsed_ = true;

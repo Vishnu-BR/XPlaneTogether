@@ -13,6 +13,9 @@ class RemoteAircraft final : public XPMP2::Aircraft {
   void UpdatePosition(float elapsedSinceLastCall, int flightLoopCounter) override;
  private:
   protocol::AircraftState state_;
+  std::array<float, 4> engineAngle_{};
+  float wheelAngle_{}, propAngle_{};
+  bool previousGround_{};
 };
 }
 #endif

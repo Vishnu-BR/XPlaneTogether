@@ -58,9 +58,9 @@ std::optional<CockpitSignal> decodeCockpitSignal(const Packet& packet) {
   if (packet.kind != MessageKind::SessionControl || packet.payload.size() < 5 ||
       packet.payload.size() > 165 || cockpitId(packet.payload) == 0) return std::nullopt;
   const auto verb = static_cast<CockpitVerb>(packet.payload[4]);
-  if (verb < CockpitVerb::Invite || verb > CockpitVerb::LoadingAircraft) return std::nullopt;
+  if (verb < CockpitVerb::Invite || verb > CockpitVerb::RequestJoin) return std::nullopt;
   std::string airframe;
-  if (verb == CockpitVerb::Invite) {
+  if (verb == CockpitVerb::Invite || verb == CockpitVerb::InviteAirborne) {
     for (auto byte : std::span<const std::byte>(packet.payload).subspan(5)) {
       const auto value = std::to_integer<unsigned char>(byte);
       if (value < 32 || value > 126) return std::nullopt;

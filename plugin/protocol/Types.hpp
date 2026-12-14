@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,12 @@ enum class MessageKind : std::uint8_t {
   PanelSnapshot = 21,
   SharedRouteSnapshot = 22,
   SecondaryRouteSnapshot = 23,
+  Goodbye = 24,
+  AircraftAnimation = 25,
+  EnvironmentSnapshot = 26,
+  NativePlanPrimary = 27,
+  NativePlanSecondary = 28,
+  ResumeSeparate = 29,
 };
 
 struct Packet {
@@ -45,6 +52,12 @@ struct Packet {
   std::uint32_t ownershipEpoch{0};
   std::uint64_t monotonicNanos{0};
   std::vector<std::byte> payload;
+};
+
+struct AircraftAnimation {
+  float slats{}, reversers{}, noseWheelDeg{}, wheelRadPerSec{}, noseDeflectionM{}, mainDeflectionM{}, propRadPerSec{};
+  std::array<float, 3> yoke{};
+  std::array<float, 4> engineRadPerSec{};
 };
 
 struct AircraftState {
@@ -65,6 +78,7 @@ struct AircraftState {
   bool onGround{false};
   std::string icaoType;
   std::string livery;
+  std::optional<AircraftAnimation> animation;
 };
 
 struct FlightControls {

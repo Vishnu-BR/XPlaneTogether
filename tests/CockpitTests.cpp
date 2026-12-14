@@ -8,6 +8,7 @@
 #include "protocol/StateCodec.hpp"
 #include "session/B738LeverSync.hpp"
 #include "session/CockpitLink.hpp"
+#include "session/FlightTransitionGeometry.hpp"
 
 #include <limits>
 
@@ -15,6 +16,68 @@ using namespace std::chrono_literals;
 using namespace xpt::protocol;
 using xpt::session::CockpitLink;
 using xpt::session::CockpitPhase;
+using xpt::session::EntryMode;
+
+TEST_CASE("Airborne request and invitation require separate consent and preserve entry mode") {
+  CockpitLink host, guest;
+  const auto time = CockpitLink::Time{} + 1s;
+  constexpr auto model = "Aircraft/Laminar Research/Cessna 172 SP/Cessna_172SP.acf";
+  const auto request = guest.requestJoin(28, time);
+  REQUIRE(request && request->verb == CockpitVerb::RequestJoin);
+  REQUIRE(decodeCockpitSignal(encodeCockpitSignal(*request)));
+  host.receive(*request, time);
+  REQUIRE(host.phase() == CockpitPhase::JoinRequested);
+  REQUIRE(guest.phase() == CockpitPhase::JoinRequestSent);
+  REQUIRE(!host.invite(29, model, time, EntryMode::Airborne));
+  const auto invite = host.invite(28, model, time, EntryMode::Airborne);
+  REQUIRE(invite && invite->verb == CockpitVerb::InviteAirborne);
+  const auto decoded = decodeCockpitSignal(encodeCockpitSignal(*invite));
+  REQUIRE(decoded && decoded->airframe == model);
+  guest.receive(*decoded, time);
+  REQUIRE(guest.phase() == CockpitPhase::InviteReceived);
+  REQUIRE(guest.entryMode() == EntryMode::Airborne);
+  REQUIRE(!guest.loadAircraft(time));
+  const auto accept = guest.answer(true, time);
+  REQUIRE(accept);
+  host.receive(*accept, time);
+  REQUIRE(host.phase() == CockpitPhase::HostPreparing);
+  const auto ready = guest.guestReady(time);
+  REQUIRE(ready);
+  const auto commit = host.receive(*ready, time);
+  REQUIRE(commit);
+  guest.receive(*commit, time);
+  REQUIRE(host.phase() == CockpitPhase::Host);
+  REQUIRE(guest.phase() == CockpitPhase::Guest);
+  REQUIRE(guest.entryMode() == EntryMode::Airborne);
+}
+
+TEST_CASE("Airborne entry rejects unstable and mismatched aircraft and places departure to the right and aft") {
+  AircraftState host;
+  host.icaoType = "C172";
+  host.latitudeDeg = 45;
+  host.longitudeDeg = 179.999;
+  host.altitudeMslM = 2000;
+  host.headingDeg = 1;
+  host.engineBits = 1;
+  host.linearVelocityMps[2] = 50;
+  auto guest = host;
+  guest.headingDeg = 359;
+  guest.longitudeDeg = -179.999;
+  REQUIRE(xpt::session::canJoinFlight(EntryMode::Airborne, host, guest));
+  REQUIRE(!xpt::session::canJoinFlight(EntryMode::Parked, host, guest));
+  guest.rollDeg = 25;
+  REQUIRE(!xpt::session::canJoinFlight(EntryMode::Airborne, host, guest));
+  guest.rollDeg = 0;
+  guest.icaoType = "B738";
+  REQUIRE(xpt::session::canRendezvous(host, guest));
+  REQUIRE(!xpt::session::canJoinFlight(EntryMode::Airborne, host, guest));
+  const auto departure = xpt::session::formationDeparture(host);
+  REQUIRE(departure);
+  REQUIRE(departure->latitudeDeg < host.latitudeDeg);
+  REQUIRE(departure->longitudeDeg < -179.99);
+  REQUIRE(departure->altitudeMslM == 2025);
+  REQUIRE(departure->linearVelocityMps == host.linearVelocityMps);
+}
 
 TEST_CASE("Expanded cockpit inputs and state enforce a bounded packet layout") {
   const auto pressed = decodePanelInput(encodePanelInput({PanelEvent::Press, 17, 0}));

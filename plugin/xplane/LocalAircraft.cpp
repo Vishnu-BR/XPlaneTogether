@@ -11,6 +11,14 @@ using namespace std::chrono_literals;
 
 float scalar(XPLMDataRef ref) { return ref ? XPLMGetDataf(ref) : 0.0F; }
 float ratio(XPLMDataRef ref) { return std::clamp(scalar(ref), 0.0F, 1.0F); }
+float bounded(float value, float minimum, float maximum) {
+  return std::clamp(std::isfinite(value) ? value : 0.0F, minimum, maximum);
+}
+float arrayValue(XPLMDataRef ref, int index = 0) {
+  float value{};
+  if (ref) XPLMGetDatavf(ref, &value, index, 1);
+  return value;
+}
 
 std::string readString(XPLMDataRef ref) {
   if (!ref) return {};
@@ -48,6 +56,17 @@ LocalAircraft::LocalAircraft()
       spoilers_(XPLMFindDataRef("sim/flightmodel2/controls/speedbrake_ratio")),
       throttles_(XPLMFindDataRef("sim/cockpit2/engine/actuators/throttle_ratio_all")),
       engines_(XPLMFindDataRef("sim/flightmodel2/engines/engine_is_burning_fuel")),
+      slats_(XPLMFindDataRef("sim/flightmodel2/controls/slat1_deploy_ratio")),
+      reversers_(XPLMFindDataRef("sim/flightmodel2/engines/thrust_reverser_deploy_ratio")),
+      wheelSteer_(XPLMFindDataRef("sim/flightmodel2/gear/tire_steer_actual_deg")),
+      wheelRotation_(XPLMFindDataRef("sim/flightmodel2/gear/tire_rotation_rate_rad_sec")),
+      tireDeflection_(XPLMFindDataRef("sim/flightmodel2/gear/tire_vertical_deflection_mtr")),
+      propRotation_(XPLMFindDataRef("sim/flightmodel2/engines/prop_rotation_speed_rad_sec")),
+      engineRotation_(XPLMFindDataRef("sim/flightmodel2/engines/engine_rotation_speed_rad_sec")),
+      yoke_{XPLMFindDataRef("sim/cockpit2/controls/yoke_pitch_ratio"), XPLMFindDataRef("sim/cockpit2/controls/yoke_roll_ratio"),
+            XPLMFindDataRef("sim/cockpit2/controls/yoke_heading_ratio")},
+      angularRates_{XPLMFindDataRef("sim/flightmodel/position/P"), XPLMFindDataRef("sim/flightmodel/position/Q"),
+                    XPLMFindDataRef("sim/flightmodel/position/R")},
       lights_{
           XPLMFindDataRef("sim/cockpit2/switches/beacon_on"),
           XPLMFindDataRef("sim/cockpit2/switches/strobe_lights_on"),
@@ -77,6 +96,8 @@ std::optional<protocol::AircraftState> LocalAircraft::read(std::chrono::steady_c
   const float track = scalar(track_) * std::numbers::pi_v<float> / 180.0F;
   const float speed = scalar(groundSpeed_);
   result.linearVelocityMps = {speed * std::sin(track), scalar(verticalSpeed_), speed * std::cos(track)};
+  for (std::size_t axis = 0; axis < angularRates_.size(); ++axis)
+    result.angularVelocityRadps[axis] = bounded(scalar(angularRates_[axis]) * std::numbers::pi_v<float> / 180.0F, -100, 100);
   if (gear_) {
     std::array<float, 10> gear{};
     XPLMGetDatavf(gear_, gear.data(), 0, static_cast<int>(gear.size()));
@@ -98,6 +119,18 @@ std::optional<protocol::AircraftState> LocalAircraft::read(std::chrono::steady_c
   }
   result.icaoType = type_;
   result.livery = livery_;
+  auto& animation = result.animation.emplace();
+  animation.slats = bounded(scalar(slats_), 0, 1);
+  animation.reversers = bounded(arrayValue(reversers_), 0, 1);
+  animation.noseWheelDeg = bounded(arrayValue(wheelSteer_), -180, 180);
+  animation.wheelRadPerSec = bounded(arrayValue(wheelRotation_, 1), -6000, 6000);
+  animation.noseDeflectionM = bounded(arrayValue(tireDeflection_), 0, 3);
+  animation.mainDeflectionM = bounded(arrayValue(tireDeflection_, 1), 0, 3);
+  animation.propRadPerSec = bounded(arrayValue(propRotation_), -6000, 6000);
+  for (std::size_t i = 0; i < animation.yoke.size(); ++i)
+    animation.yoke[i] = bounded(scalar(yoke_[i]), -1, 1);
+  for (std::size_t i = 0; i < animation.engineRadPerSec.size(); ++i)
+    animation.engineRadPerSec[i] = bounded(arrayValue(engineRotation_, static_cast<int>(i)), -6000, 6000);
   return result;
 }
 }

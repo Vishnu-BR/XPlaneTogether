@@ -1,6 +1,7 @@
 #include "shared_cockpit/SimulatorCockpit.hpp"
 
 #include <XPLMNavigation.h>
+#include <XPLMScenery.h>
 
 #include "aircraft_profiles/AircraftProfile.hpp"
 
@@ -148,6 +149,7 @@ SimulatorCockpit::SimulatorCockpit()
       indicated_(XPLMFindDataRef("sim/flightmodel/position/indicated_airspeed")),
       trueAir_(XPLMFindDataRef("sim/flightmodel/position/true_airspeed")),
       vs_(XPLMFindDataRef("sim/flightmodel/position/vh_ind_fpm")),
+      agl_(XPLMFindDataRef("sim/flightmodel/position/y_agl")),
       flap_(XPLMFindDataRef("sim/cockpit2/controls/flap_handle_request_ratio")),
       parking_(XPLMFindDataRef("sim/flightmodel/controls/parkbrake")),
       gear_(XPLMFindDataRef("sim/cockpit2/controls/gear_handle_down")),
@@ -259,6 +261,49 @@ bool SimulatorCockpit::startGroundFlight(const std::string& config) const {
   return start && start(config.c_str()) == xplm_Init_Success;
 }
 
+bool SimulatorCockpit::airborneClearance() const {
+  return agl_ && XPLMGetDataf(agl_) >= 305.0F;
+}
+
+bool SimulatorCockpit::terrainClear(const protocol::AircraftState& pose) const {
+  const auto probe = XPLMCreateProbe(xplm_ProbeY);
+  if (!probe) return false;
+  double x{}, y{}, z{};
+  XPLMWorldToLocal(pose.latitudeDeg, pose.longitudeDeg, pose.altitudeMslM, &x, &y, &z);
+  XPLMProbeInfo_t info{};
+  info.structSize = sizeof(info);
+  const auto result = XPLMProbeTerrainXYZ(probe, static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), &info);
+  XPLMDestroyProbe(probe);
+  return result == xplm_ProbeHitTerrain && y - info.locationY >= 305.0;
+}
+
+std::optional<std::string> SimulatorCockpit::nearestAirport(const protocol::AircraftState& pose) const {
+  float latitude = static_cast<float>(pose.latitudeDeg);
+  float longitude = static_cast<float>(pose.longitudeDeg);
+  const auto nav = XPLMFindNavAid(nullptr, nullptr, &latitude, &longitude, nullptr, xplm_Nav_Airport);
+  if (nav == XPLM_NAV_NOT_FOUND) return std::nullopt;
+  char id[256]{};
+  XPLMGetNavAidInfo(nav, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, id, nullptr, nullptr);
+  const std::string airport(id);
+  if (airport.empty() || airport.size() > 12 || airport.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != std::string::npos)
+    return std::nullopt;
+  return airport;
+}
+
+void SimulatorCockpit::startAtAirport(const std::string& airport) const {
+  XPLMPlaceUserAtAirport(airport.c_str());
+}
+
+bool SimulatorCockpit::placeInFormation(const protocol::AircraftState& pose, const protocol::AircraftState& original) {
+  if (physics_.active() || !canMirror() ||
+      !physics_.setArrayItem("sim/operation/override/override_planepath", 0, 1)) return false;
+  applyPose(pose);
+  const bool placed = poseApplied(pose);
+  if (!placed) applyPose(original);
+  physics_.restore();
+  return placed;
+}
+
 bool SimulatorCockpit::canMirror() const {
   return writable(quaternion_) && std::all_of(position_.begin(), position_.end(), writable) &&
          std::all_of(attitude_.begin(), attitude_.end(), writable) &&
@@ -332,6 +377,10 @@ SimulatorCockpit::SavedFlight SimulatorCockpit::saveFlight(const protocol::Aircr
           expanded_ ? std::optional{expanded_->capture()} : std::nullopt};
 }
 
+void SimulatorCockpit::mirrorNativePlan(std::size_t unit, const protocol::NativeFlightPlan& plan) {
+  if (physics_.active() && saved_) navigation_.apply(unit, plan);
+}
+
 void SimulatorCockpit::restoreSettings(const SavedFlight& saved) {
   applyInstruments(saved.snapshot, false, true);
   applySystems(saved.systems, true);
@@ -383,6 +432,15 @@ void SimulatorCockpit::applyPose(const protocol::AircraftState& pose) {
   XPLMSetDatavf(quaternion_, q.data(), 0, static_cast<int>(q.size()));
   for (std::size_t i = 0; i < velocity_.size(); ++i)
     set(velocity_[i], i == 2 ? -pose.linearVelocityMps[i] : pose.linearVelocityMps[i]);
+}
+
+bool SimulatorCockpit::poseApplied(const protocol::AircraftState& pose) const {
+  if (!physics_.active()) return false;
+  double x{}, y{}, z{};
+  XPLMWorldToLocal(pose.latitudeDeg, pose.longitudeDeg, pose.altitudeMslM, &x, &y, &z);
+  return std::hypot(XPLMGetDatad(position_[0]) - x, XPLMGetDatad(position_[1]) - y,
+                    XPLMGetDatad(position_[2]) - z) <= 5.0 &&
+         std::abs(std::remainder(XPLMGetDataf(attitude_[2]) - pose.headingDeg, 360.0F)) <= 2.0F;
 }
 
 void SimulatorCockpit::applyInstruments(const protocol::CockpitSnapshot& snapshot, bool guestFlying, bool restoring) {
@@ -504,12 +562,13 @@ bool SimulatorCockpit::applyControls(const protocol::FlightControls& remote, flo
 
 void SimulatorCockpit::returnControls() { input_.restore(); }
 
-void SimulatorCockpit::restore(bool restorePose) {
+void SimulatorCockpit::restore(bool restorePose, const protocol::AircraftState* departure) {
   returnControls();
   if (b738_) b738_->avionics().releaseApu();
   if (expanded_) expanded_->resetInputs();
+  navigation_.release(restorePose && saved_ && physics_.active());
   if (saved_ && physics_.active() && restorePose) {
-    applyPose(saved_->snapshot.pose);
+    applyPose(departure ? *departure : saved_->snapshot.pose);
     applyInstruments(saved_->snapshot, false, true);
     if (systemsMirrored_) applySystems(saved_->systems, true);
     if (b738Mirrored_ && b738_ && saved_->b738Panel) b738_->apply(*saved_->b738Panel);

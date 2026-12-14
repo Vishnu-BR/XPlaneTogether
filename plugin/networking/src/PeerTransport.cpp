@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <iomanip>
 #include <mutex>
 #include <random>
@@ -19,7 +20,8 @@ namespace xpt::network {
 namespace {
 
 using namespace std::chrono_literals;
-constexpr std::array kLabels{"position", "controls", "commands", "snapshots", "session"};
+constexpr std::array kLabels{"position", "controls", "commands", "snapshots", "session", "navigation"};
+static_assert(kLabels.size() == static_cast<std::size_t>(Channel::Count));
 constexpr std::size_t kMaxMessage = protocol::kMaxPayloadBytes + 32;
 
 std::string randomId() {
@@ -64,7 +66,12 @@ Signaling parseCode(std::string_view code, char role, rtc::Description::Type typ
 struct Callbacks {
   std::mutex mutex;
   std::array<std::shared_ptr<rtc::DataChannel>, kLabels.size()> channels;
-  BoundedQueue<IncomingMessage> incoming{128};
+  BoundedQueue<IncomingMessage> control{64};
+  BoundedQueue<IncomingMessage> snapshots{32};
+  BoundedQueue<IncomingMessage> flightInputs{8};
+  BoundedQueue<IncomingMessage> positions{32};
+  BoundedQueue<IncomingMessage> navigation{4};
+  std::atomic_bool controlOverflow{false};
 };
 
 void bindChannel(const std::shared_ptr<Callbacks>& callbacks, std::shared_ptr<rtc::DataChannel> channel) {
@@ -82,8 +89,17 @@ void bindChannel(const std::shared_ptr<Callbacks>& callbacks, std::shared_ptr<rt
     auto state = weak.lock();
     if (!state || !bytes || bytes->empty() || bytes->size() > kMaxMessage) return;
     IncomingMessage incoming{kind, std::move(*bytes), std::chrono::steady_clock::now()};
-    if (kind == Channel::Position) state->incoming.pushLatest(std::move(incoming));
-    else state->incoming.tryPush(std::move(incoming));
+    switch (kind) {
+      case Channel::Position: state->positions.pushLatest(std::move(incoming)); break;
+      case Channel::Navigation: state->navigation.pushLatest(std::move(incoming)); break;
+      case Channel::FlightControls: state->flightInputs.pushLatest(std::move(incoming)); break;
+      case Channel::Snapshots: state->snapshots.pushLatest(std::move(incoming)); break;
+      case Channel::Session:
+      case Channel::CockpitCommands:
+        if (!state->control.tryPush(std::move(incoming))) state->controlOverflow.store(true);
+        break;
+      case Channel::Count: break;
+    }
   });
 }
 
@@ -228,7 +244,16 @@ bool PeerTransport::send(Channel channel, std::span<const std::byte> bytes) {
   return true;
 }
 
-std::optional<IncomingMessage> PeerTransport::receive() { return impl_->callbacks->incoming.tryPop(); }
+std::optional<IncomingMessage> PeerTransport::receive() {
+  auto& queue = *impl_->callbacks;
+  if (auto control = queue.control.tryPop()) return control;
+  if (auto input = queue.flightInputs.tryPop()) return input;
+  if (auto position = queue.positions.tryPop()) return position;
+  if (auto snapshot = queue.snapshots.tryPop()) return snapshot;
+  return queue.navigation.tryPop();
+}
+
+bool PeerTransport::reliableOverflow() const { return impl_->callbacks->controlOverflow.load(); }
 
 NetworkStats PeerTransport::stats() const {
   const auto& peer = impl_->peer;
@@ -239,11 +264,21 @@ NetworkStats PeerTransport::stats() const {
   result.rtt = peer->rtt();
   if (auto address = peer->localAddress()) result.localAddress = *address;
   if (auto address = peer->remoteAddress()) result.remoteAddress = *address;
+  rtc::Candidate remote;
+  if (peer->getSelectedCandidatePair(nullptr, &remote)) {
+    if (remote.family() == rtc::Candidate::Family::Ipv4) result.addressFamily = AddressFamily::Ipv4;
+    if (remote.family() == rtc::Candidate::Family::Ipv6) result.addressFamily = AddressFamily::Ipv6;
+  }
   return result;
 }
 
 void PeerTransport::close() {
-  impl_->callbacks->incoming.close();
+  auto& queue = *impl_->callbacks;
+  queue.positions.close();
+  queue.flightInputs.close();
+  queue.snapshots.close();
+  queue.control.close();
+  queue.navigation.close();
   impl_->peer->resetCallbacks();
   impl_->peer->close();
 }

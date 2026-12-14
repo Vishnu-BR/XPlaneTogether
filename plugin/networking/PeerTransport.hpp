@@ -12,8 +12,9 @@
 
 namespace xpt::network {
 
-enum class Channel { Position, FlightControls, CockpitCommands, Snapshots, Session };
+enum class Channel { Position, FlightControls, CockpitCommands, Snapshots, Session, Navigation, Count };
 enum class ConnectionState { New, Connecting, Connected, Disconnected, Failed, Closed };
+enum class AddressFamily { Unknown, Ipv4, Ipv6 };
 
 inline constexpr std::size_t kMaxSignalCode = 24 * 1024;
 struct IncomingMessage {
@@ -28,6 +29,7 @@ struct NetworkStats {
   std::uint64_t bytesReceived{0};
   std::string localAddress;
   std::string remoteAddress;
+  AddressFamily addressFamily{AddressFamily::Unknown};
   std::string error;
 };
 
@@ -47,6 +49,7 @@ class PeerTransport {
   bool waitConnected(std::chrono::seconds timeout);
   bool send(Channel channel, std::span<const std::byte> bytes);
   std::optional<IncomingMessage> receive();
+  [[nodiscard]] bool reliableOverflow() const;
   [[nodiscard]] NetworkStats stats() const;
   void close();
   static void shutdownRuntime();

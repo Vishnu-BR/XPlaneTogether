@@ -8,7 +8,8 @@
 namespace xpt::protocol {
 enum class CockpitVerb : std::uint8_t {
   Invite = 1, Accept, Ready, Commit, Leave, KeepAlive,
-  RequestControls, OfferControls, AcceptControls, OwnerHost, OwnerGuest, ReturnControls, DeclineControls, LoadingAircraft
+  RequestControls, OfferControls, AcceptControls, OwnerHost, OwnerGuest, ReturnControls, DeclineControls, LoadingAircraft,
+  InviteAirborne, RequestJoin
 };
 
 struct CockpitSignal {

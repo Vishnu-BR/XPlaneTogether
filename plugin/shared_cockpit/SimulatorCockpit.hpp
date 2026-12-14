@@ -3,6 +3,7 @@
 #include "protocol/CockpitWire.hpp"
 #include "shared_cockpit/B738Cockpit.hpp"
 #include "shared_cockpit/ExpandedPanel.hpp"
+#include "shared_cockpit/NavigationMirror.hpp"
 #include "shared_cockpit/Sf50Cockpit.hpp"
 #include "shared_cockpit/XPlaneDatarefs.hpp"
 
@@ -34,14 +35,22 @@ class SimulatorCockpit {
   protocol::CockpitSnapshot capture(const protocol::AircraftState& pose) const;
   protocol::CockpitSystems captureSystems() const;
   std::optional<protocol::CockpitRoute> captureRoute(bool secondary = false) const;
+  [[nodiscard]] const NavigationMirror& navigation() const { return navigation_; }
+  void mirrorNativePlan(std::size_t unit, const protocol::NativeFlightPlan& plan);
   [[nodiscard]] SavedFlight saveFlight(const protocol::AircraftState& pose) const;
   void restoreSettings(const SavedFlight& saved);
   [[nodiscard]] std::optional<std::string> groundFlightConfig(std::string_view airframe,
                                                              const protocol::AircraftState& position) const;
   bool startGroundFlight(const std::string& config) const;
+  [[nodiscard]] bool airborneClearance() const;
+  [[nodiscard]] bool terrainClear(const protocol::AircraftState& pose) const;
+  [[nodiscard]] std::optional<std::string> nearestAirport(const protocol::AircraftState& pose) const;
+  void startAtAirport(const std::string& airport) const;
+  [[nodiscard]] bool placeInFormation(const protocol::AircraftState& pose, const protocol::AircraftState& original);
   protocol::FlightControls controls() const;
   bool beginGuest(const protocol::AircraftState& pose);
   void mirror(const protocol::CockpitSnapshot& snapshot, bool guestFlying = false);
+  [[nodiscard]] bool poseApplied(const protocol::AircraftState& pose) const;
   void mirrorSystems(const protocol::CockpitSystems& systems);
   void mirrorB738Panel(const protocol::B738PanelSnapshot& panel);
   void mirrorB738Levers(const protocol::B738LeverPositions& positions, std::uint8_t mask);
@@ -50,7 +59,7 @@ class SimulatorCockpit {
   bool mirrorPanel(const protocol::PanelState& panel, ExpandedPanel::Time now);
   bool applyControls(const protocol::FlightControls& controls, float blend);
   void returnControls();
-  void restore(bool restorePose);
+  void restore(bool restorePose, const protocol::AircraftState* departure = nullptr);
   [[nodiscard]] bool mirroring() const { return physics_.active(); }
   [[nodiscard]] bool remotePilot() const { return input_.active(); }
   [[nodiscard]] const std::vector<CommandBinding>& bindings() const { return commands_; }
@@ -73,7 +82,7 @@ class SimulatorCockpit {
   void applyInstruments(const protocol::CockpitSnapshot& snapshot, bool guestFlying, bool restoring = false);
   void applySystems(const protocol::CockpitSystems& systems, bool restoring);
 
-  XPLMDataRef airframe_{}, quaternion_{}, indicated_{}, trueAir_{}, vs_{};
+  XPLMDataRef airframe_{}, quaternion_{}, indicated_{}, trueAir_{}, vs_{}, agl_{};
   XPLMDataRef flap_{}, parking_{}, gear_{}, avionics_{}, battery_{}, thrust_{}, throttle_{}, mixture_{}, prop_{}, engines_{};
   XPLMDataRef headingBug_{}, altitudeTarget_{}, verticalSpeedTarget_{}, barometer_{}, speedbrake_{};
   XPLMDataRef generator_{}, pitotHeat_{}, fuelSelector_{}, transponderMode_{};
@@ -87,6 +96,7 @@ class SimulatorCockpit {
   std::optional<Sf50Cockpit> sf50_;
   std::optional<ExpandedPanel> expanded_;
   OverrideGuard physics_, input_;
+  NavigationMirror navigation_;
   std::optional<SavedFlight> saved_;
   bool systemsMirrored_{};
   bool b738Mirrored_{};

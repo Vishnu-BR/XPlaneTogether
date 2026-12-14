@@ -6,7 +6,7 @@
 #include "shared_cockpit/SimulatorCockpit.hpp"
 
 namespace xpt::shared_cockpit {
-enum class CockpitAction { Invite, Accept, Leave, Transfer, Reclaim, DeclineTransfer };
+enum class CockpitAction { Invite, Accept, Leave, Transfer, Reclaim, DeclineTransfer, RequestJoin, LeaveFormation, LeaveAirport };
 
 class SharedFlight {
  public:
@@ -23,9 +23,13 @@ class SharedFlight {
   void aircraftLoaded();
   [[nodiscard]] bool hidePeer() const;
   [[nodiscard]] bool mirrorsPeer() const;
-  [[nodiscard]] std::array<bool, 6> available() const;
+  [[nodiscard]] std::uint32_t activeCockpit() const { return link_.active() ? link_.id() : 0; }
+  [[nodiscard]] bool hostsCockpit() const { return link_.phase() == session::CockpitPhase::Host; }
+  [[nodiscard]] bool nativePlanSupported() const { return simulator_.navigation().supported(); }
+  [[nodiscard]] std::array<bool, 9> available() const;
   [[nodiscard]] const char* transferLabel() const;
   [[nodiscard]] const char* acceptLabel() const;
+  [[nodiscard]] const char* formationLabel() const;
   [[nodiscard]] std::string status() const;
   [[nodiscard]] const std::string& notice() const { return notice_; }
   [[nodiscard]] const protocol::B738FmcView& b738Fmc() const { return b738Fmc_; }
@@ -55,6 +59,10 @@ class SharedFlight {
   static int sf50CommandHandler(XPLMCommandRef, XPLMCommandPhase, void*);
   static int panelCommandHandler(XPLMCommandRef, XPLMCommandPhase, void*);
   bool readyToJoin() const;
+  [[nodiscard]] std::optional<session::EntryMode> availableEntry() const;
+  void invite(session::CockpitLink::Time now);
+  void leaveFormation(session::CockpitLink::Time now);
+  void leaveAirport();
   void acceptInvite(session::CockpitLink::Time now);
   void updateMatch(session::CockpitLink::Time now);
   void refreshAircraftBindings(session::CockpitLink::Time now);
@@ -69,8 +77,8 @@ class SharedFlight {
   void receiveSf50Systems(protocol::Sf50Systems systems, session::CockpitLink::Time now);
   bool sendPanelInput(protocol::PanelInput input);
   void handle(network::TimedCockpitPacket packet, session::CockpitLink::Time now);
-  void send(std::optional<protocol::CockpitSignal> signal);
-  void recover(bool restorePose = true);
+  bool send(std::optional<protocol::CockpitSignal> signal);
+  void recover(bool restorePose = true, const protocol::AircraftState* departure = nullptr);
 
   network::SeparateSession& transport_;
   SimulatorCockpit simulator_;
@@ -83,6 +91,8 @@ class SharedFlight {
   std::optional<protocol::CockpitSnapshot> snapshot_;
   std::optional<protocol::FlightControls> controls_;
   std::optional<AircraftMatch> match_;
+  std::optional<std::string> airportDeparture_;
+  bool formationRequested_{};
   session::B738LeverSync b738LeverSync_;
   std::optional<protocol::B738LeverInput> pendingB738LeverInput_;
   std::uint32_t inputEpoch_{};
@@ -109,7 +119,8 @@ class SharedFlight {
   std::optional<protocol::PanelState> sharedPanel_;
   sync::AircraftInterpolator pose_{std::chrono::milliseconds(65)};
   session::CockpitLink::Time lastSnapshot_{}, nextSnapshot_{}, nextSystems_{}, nextControls_{}, firstInput_{}, nextCommand_{};
-  session::CockpitLink::Time nextAircraftBindingAttempt_{}, nextCdu_{}, nextSharedRoute_{};
+  session::CockpitLink::Time nextAircraftBindingAttempt_{}, nextCdu_{}, nextSharedRoute_{}, nextNativePlan_{};
+  bool peerSupportsNativePlans_{};
   std::string notice_;
 };
 }

@@ -70,6 +70,42 @@ bool validAircraftText(const AircraftState& state) {
   return true;
 }
 
+bool validAnimation(const AircraftAnimation& a) {
+  const auto rotation = [](float rate) { return std::abs(rate) <= 6000.0F; };
+  return ratio(a.slats) && ratio(a.reversers) && std::abs(a.noseWheelDeg) <= 180.0F &&
+         a.noseDeflectionM >= 0.0F && a.noseDeflectionM <= 3.0F &&
+         a.mainDeflectionM >= 0.0F && a.mainDeflectionM <= 3.0F &&
+         rotation(a.wheelRadPerSec) && rotation(a.propRadPerSec) &&
+         std::all_of(a.engineRadPerSec.begin(), a.engineRadPerSec.end(), rotation) &&
+         std::all_of(a.yoke.begin(), a.yoke.end(), [](float v) { return std::abs(v) <= 1.0F; });
+}
+
+}
+
+std::vector<std::byte> encodeAircraftAnimation(std::string_view aircraft, const AircraftAnimation& a) {
+  if (aircraft.empty() || aircraft.size() > 4 || aircraft.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") !=
+      std::string_view::npos || !validAnimation(a)) return {};
+  Writer w;
+  w.text(std::string(aircraft));
+  for (float value : {a.slats, a.reversers, a.noseWheelDeg, a.wheelRadPerSec, a.noseDeflectionM,
+                      a.mainDeflectionM, a.propRadPerSec}) w.value(value);
+  for (float value : a.yoke) w.value(value);
+  for (float value : a.engineRadPerSec) w.value(value);
+  return std::move(w.bytes);
+}
+
+std::optional<std::pair<std::string, AircraftAnimation>> decodeAircraftAnimation(std::span<const std::byte> payload) {
+  Reader r(payload);
+  std::string model;
+  AircraftAnimation a;
+  if (!r.text(model) || model.empty() || model.size() > 4 || model.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") !=
+      std::string::npos) return std::nullopt;
+  if (!r.value(a.slats) || !r.value(a.reversers) || !r.value(a.noseWheelDeg) || !r.value(a.wheelRadPerSec) ||
+      !r.value(a.noseDeflectionM) || !r.value(a.mainDeflectionM) || !r.value(a.propRadPerSec)) return std::nullopt;
+  for (auto& value : a.yoke) if (!r.value(value)) return std::nullopt;
+  for (auto& value : a.engineRadPerSec) if (!r.value(value)) return std::nullopt;
+  if (!r.complete() || !validAnimation(a)) return std::nullopt;
+  return std::pair{std::move(model), a};
 }
 
 std::vector<std::byte> encodeAircraftState(const AircraftState& s) {
