@@ -45,7 +45,7 @@ struct PluginState {
   std::optional<xpt::protocol::AircraftState> localAircraft;
   Clock::time_point nextSample{}, nextView{};
   std::string feedback;
-  bool disconnectPending{};
+  std::optional<std::uint32_t> disconnectGeneration;
   std::array<XPLMCommandRef, static_cast<std::size_t>(Action::Count) + 1> commands{};
 #endif
 #if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2
@@ -169,7 +169,7 @@ void onAction(Action action) {
   } else if (action == Action::Disconnect) {
     if (state.session->submit(SessionAction::Disconnect)) {
       if (state.cockpit) state.cockpit->reset(true);
-      state.disconnectPending = true;
+      state.disconnectGeneration = view.generation;
 #if XPT_HAS_XPMP2
       removeTraffic();
 #endif
@@ -299,8 +299,9 @@ float flightLoop(float, float, int, void*) {
   const bool refresh = now >= state.nextView;
   if (refresh) {
     auto view = state.session->view();
-    if (view.phase == xpt::network::SessionPhase::Idle ||
-        view.phase == xpt::network::SessionPhase::Failed) state.disconnectPending = false;
+    if (state.disconnectGeneration && (view.generation != *state.disconnectGeneration ||
+        view.phase == xpt::network::SessionPhase::Idle || view.phase == xpt::network::SessionPhase::Failed))
+      state.disconnectGeneration.reset();
     if (view.generation != state.view.generation ||
         (view.phase != xpt::network::SessionPhase::Connected && state.view.phase != view.phase)) {
       state.interpolator = xpt::sync::AircraftInterpolator{};
@@ -321,11 +322,11 @@ float flightLoop(float, float, int, void*) {
     state.nextSample = std::max(state.nextSample, now - 33ms) + 33ms;
     state.localAircraft = state.reader->read(now);
     if (state.localAircraft && state.view.phase == xpt::network::SessionPhase::Connected &&
-        !state.disconnectPending && (!state.cockpit || !state.cockpit->mirrorsPeer()))
+        !state.disconnectGeneration && (!state.cockpit || !state.cockpit->mirrorsPeer()))
       state.session->publishAircraft(*state.localAircraft);
   }
   std::optional<xpt::protocol::AircraftState> remote;
-  if (state.view.phase == xpt::network::SessionPhase::Connected && !state.disconnectPending) {
+  if (state.view.phase == xpt::network::SessionPhase::Connected && !state.disconnectGeneration) {
     for (int i = 0; i < 32; ++i) {
       auto sample = state.session->receiveAircraft();
       if (!sample) break;
@@ -354,7 +355,7 @@ void disablePlugin() {
   state.reader.reset();
   state.localAircraft.reset();
   state.view = {};
-  state.disconnectPending = false;
+  state.disconnectGeneration.reset();
   state.interpolator = xpt::sync::AircraftInterpolator{};
 #endif
 #if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2

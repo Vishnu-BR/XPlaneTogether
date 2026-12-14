@@ -3,7 +3,10 @@
 ## 2026-12-14 Stock aircraft matching preview
 
 - Built for macOS ARM64 and Windows x64. The macOS core suite passed 23/23 cases. Matching tests cover stock path resolution, missing files, unsafe paths, the cold and parked requirement, and the bounded load deadline.
-- Added a simulator check for matching the steam-gauge C172 from a parked C172 G1000 and returning to the original variant. The latest package still needs this live check after the simulator reloads.
+- The installed macOS plugin matched the plugin in the ZIP by SHA-256. It passed live X-Plane 12.4.4-r2 tests at KPDX using the tester extracted from the matching preview ZIP. The host published systems with the stock radio state, accepted a fixture guest's pitot command and pitch input, and released the input overrides on reclaim and peer loss.
+- Starting in the parked C172 G1000, the guest loaded the fixture host's steam-gauge C172 on acceptance. Both a normal leave and abruptly closing the host fixture during a simulated climb reloaded the G1000, restored the parked position and cockpit settings, and cleared the physics override. XPMP2 separate traffic returned on the same connection after normal leave.
+- Both Separate Aircraft roles passed with the same package after the matching tests. XPMP2 instantiated and removed the moving fixture C172 in both roles.
+- A rapid reconnect immediately after a simulator flight reload initially connected without aircraft updates. Repeating the test from an idle session worked. The subsequent source fix binds the temporary disconnect guard to the generation being closed. That fix builds on both platforms and is outside the tested matching ZIP.
 
 ## 2026-12-14 Expanded cockpit systems preview
 

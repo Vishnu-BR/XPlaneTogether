@@ -13,8 +13,8 @@ Updated: 2026-12-14 IST
 | M6 shared-cockpit engine | PREVIEW | C172 position and COM1 mirrored in a local simulator smoke test. Aircraft-specific systems remain |
 | M7 control transfer/recovery | LOCAL TESTED | In the live sim, a fixture guest applied pitch and host reclaim or peer loss restored pilot overrides |
 | M8 default-aircraft profiles | IN PROGRESS | Runtime discovery and baseline mappings exist for installed defaults; aircraft-specific validation pending |
-| M9 ground mode switching | PREVIEW | Guest consent and same-variant restoration tested locally. Automatic stock variant loading is implemented and awaiting its live check |
-| M10 airborne switching | NOT STARTED | Requires proven ground transitions and two-computer simulator tests |
+| M9 ground mode switching | LOCAL TESTED | The packaged Mac build matched parked C172 variants and restored the original on leave or host loss |
+| M10 airborne switching | NOT STARTED | A fixture climb after ground entry passed. Entering shared cockpit while airborne remains |
 | M11 complete UI/diagnostics | IN PROGRESS | Native window provides connection controls, shared cockpit invitation and ownership actions, and RTT. Full diagnostics remain |
 | M12 reliability/tests | IN PROGRESS | 23 core tests pass. Local simulator checks cover Separate Aircraft, cockpit systems, a fixture climb, and guest recovery. Cross-platform and network loss stress testing remain |
 | M13 Mac/Windows builds | BUILD VERIFIED | ARM64 Mac build tested in X-Plane. Windows plugin and tester cross-compiled and passed x64 architecture, import and export inspection |
