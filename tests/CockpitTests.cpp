@@ -2,6 +2,7 @@
 
 #include "protocol/CockpitWire.hpp"
 #include "protocol/StateCodec.hpp"
+#include "session/B738LeverSync.hpp"
 #include "session/CockpitLink.hpp"
 
 #include <limits>
@@ -55,6 +56,58 @@ TEST_CASE("stock 737 panel state round trips and rejects invalid selector and sp
   panel.selectedSpeed = 0.8F;
   panel.speedbrakeLever = 1.01F;
   REQUIRE(!decodeB738Panel(encodeB738Panel(panel)));
+}
+
+TEST_CASE("737 lever packets reject unknown masks, detents and speedbrake travel") {
+  B738LeverInput input{{{2, static_cast<std::uint16_t>(B738Gear::Off), 89}}, 7, 0x07};
+  const auto encoded = encodeB738LeverInput(input);
+  const auto decoded = decodeB738LeverInput(encoded);
+  REQUIRE(decoded);
+  REQUIRE(decoded->positions == input.positions);
+  REQUIRE(decoded->request == 7);
+  REQUIRE(decoded->changed == 0x07);
+  const auto state = decodeB738LeverState(encodeB738LeverState({input.positions, 7}));
+  REQUIRE(state);
+  REQUIRE(state->positions == input.positions);
+  REQUIRE(state->processedRequest == 7);
+
+  input.changed = 8;
+  REQUIRE(!decodeB738LeverInput(encodeB738LeverInput(input)));
+  input.changed = 1;
+  input.positions.values[0] = 9;
+  REQUIRE(!decodeB738LeverInput(encodeB738LeverInput(input)));
+  input.positions = {{{1, 3, 89}}};
+  REQUIRE(!decodeB738LeverInput(encodeB738LeverInput(input)));
+  input.positions = {{{1, 2, 1001}}};
+  REQUIRE(!decodeB738LeverInput(encodeB738LeverInput(input)));
+}
+
+TEST_CASE("737 lever gestures hold only the moved lever until the host acknowledges it") {
+  xpt::session::B738LeverSync sync;
+  const xpt::session::B738LeverSync::Time now{};
+  const B738LeverPositions parked{{0, 2, 0}};
+  const B738LeverPositions flapOne{{1, 2, 0}};
+  sync.receive({parked, 0});
+  sync.mirrored(parked, kB738AllLevers);
+  sync.observe({{0, 2, 667}}, false, now);
+  REQUIRE(!sync.nextInput(now));
+  sync.mirrored(parked, kB738AllLevers);
+
+  sync.observe(parked, true, now);
+  sync.observe(flapOne, false, now + 10ms);
+  const auto request = sync.nextInput(now + 10ms);
+  REQUIRE(request);
+  REQUIRE(request->changed == 1);
+  REQUIRE(request->positions == flapOne);
+  sync.sent(*request, now + 10ms);
+  sync.receive({parked, 0});
+  REQUIRE(sync.mirrorMask(now + 50ms) == 6);
+  REQUIRE(sync.mirrorMask(now + 700ms) == kB738AllLevers);
+  sync.receive({flapOne, request->request});
+  REQUIRE(sync.mirrorMask(now + 100ms) == kB738AllLevers);
+  sync.mirrored(flapOne, kB738AllLevers);
+  sync.observe(flapOne, true, now + 100ms);
+  REQUIRE(!sync.nextInput(now + 100ms));
 }
 
 namespace {

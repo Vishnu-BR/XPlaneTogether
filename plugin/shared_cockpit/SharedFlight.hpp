@@ -1,6 +1,7 @@
 #pragma once
 
 #include "networking/SeparateSession.hpp"
+#include "session/B738LeverSync.hpp"
 #include "session/CockpitLink.hpp"
 #include "shared_cockpit/SimulatorCockpit.hpp"
 
@@ -48,6 +49,8 @@ class SharedFlight {
   void updateMatch(session::CockpitLink::Time now);
   void refreshAircraftBindings(session::CockpitLink::Time now);
   void releaseAircraftBindings();
+  void refreshLeverEpoch();
+  void queueLeverInput(const protocol::B738LeverInput& input);
   void handle(network::TimedCockpitPacket packet, session::CockpitLink::Time now);
   void send(std::optional<protocol::CockpitSignal> signal);
   void recover(bool restorePose = true);
@@ -63,6 +66,10 @@ class SharedFlight {
   std::optional<protocol::CockpitSnapshot> snapshot_;
   std::optional<protocol::FlightControls> controls_;
   std::optional<AircraftMatch> match_;
+  session::B738LeverSync b738LeverSync_;
+  std::optional<protocol::B738LeverInput> pendingB738LeverInput_;
+  std::uint32_t b738LeverEpoch_{};
+  std::uint32_t processedB738LeverRequest_{};
   sync::AircraftInterpolator pose_{std::chrono::milliseconds(65)};
   session::CockpitLink::Time lastSnapshot_{}, nextSnapshot_{}, nextSystems_{}, nextControls_{}, firstInput_{}, nextCommand_{};
   session::CockpitLink::Time nextAircraftBindingAttempt_{};

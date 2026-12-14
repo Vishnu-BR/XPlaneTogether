@@ -53,6 +53,29 @@ struct B738PanelSnapshot {
   bool parkingValve{};
 };
 
+enum class B738Lever : std::uint8_t { Flaps, Gear, Speedbrake, Count };
+enum class B738Gear : std::uint16_t { Up, Off, Down };
+
+inline constexpr std::size_t kB738LeverCount = static_cast<std::size_t>(B738Lever::Count);
+inline constexpr std::uint8_t kB738AllLevers = (1u << kB738LeverCount) - 1;
+
+struct B738LeverPositions {
+  // Flap detent (0-8), gear selector, and speedbrake travel in thousandths.
+  std::array<std::uint16_t, kB738LeverCount> values{};
+  bool operator==(const B738LeverPositions&) const = default;
+};
+
+struct B738LeverInput {
+  B738LeverPositions positions;
+  std::uint32_t request{};
+  std::uint8_t changed{};
+};
+
+struct B738LeverState {
+  B738LeverPositions positions;
+  std::uint32_t processedRequest{};
+};
+
 // All shared-cockpit payloads begin with their invitation ID.
 std::uint32_t cockpitId(std::span<const std::byte> payload);
 Packet cockpitPacket(MessageKind kind, std::uint32_t id, std::uint32_t epoch, std::span<const std::byte> body);
@@ -65,4 +88,8 @@ std::vector<std::byte> encodeCockpitSystems(const CockpitSystems& systems);
 std::optional<CockpitSystems> decodeCockpitSystems(std::span<const std::byte> body);
 std::vector<std::byte> encodeB738Panel(const B738PanelSnapshot& panel);
 std::optional<B738PanelSnapshot> decodeB738Panel(std::span<const std::byte> body);
+std::vector<std::byte> encodeB738LeverInput(const B738LeverInput& input);
+std::optional<B738LeverInput> decodeB738LeverInput(std::span<const std::byte> body);
+std::vector<std::byte> encodeB738LeverState(const B738LeverState& state);
+std::optional<B738LeverState> decodeB738LeverState(std::span<const std::byte> body);
 }

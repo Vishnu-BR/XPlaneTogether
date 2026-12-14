@@ -1,10 +1,16 @@
 # Test results
 
+## 2026-12-14 Stock 737-800 mouse lever development build
+
+- Built the macOS ARM64 and Windows x64 plugin and network tester. Compiled the new protocol and lever synchronization cases. Simulator and test execution were deferred.
+- For the live check, use two stock Laminar 737-800s and start shared cockpit on the ground. With the host still flying, use the guest's mouse to select flap detents and move the speedbrake. Verify the host applies each change and the guest sees the returned position.
+- Check the gear's DOWN, OFF, and UP positions where the simulator's interlocks permit them. Confirm an UP request from the guest leaves the gear down while the host is on the ground. Repeat the lever checks after handing flight controls to the guest. On leave, verify the original guest aircraft and lever positions are restored.
+
 ## 2026-12-14 Stock Laminar 737-800 development build
 
 - macOS ARM64 and Windows x64 plugin and network tester builds completed. Test execution and simulator installation were deferred for this build.
 - The first later simulator check uses a parked stock Laminar 737-800 with a local fixture. Run `scripts/smoke_shared_cockpit_macos.py <Log.txt> <tester> --b738` to exercise both roles. Check position and taxi lights and the MCP speed knob from the monitoring seat. Check the guest's landing lights, parking-brake valve, speedbrake position, transponder selector, and original cockpit restoration.
-- For the two-computer check, confirm parked joining and flight-control handoff in the 737. Use the Flaps Up/Down and landing gear commands during the initial check. The cockpit's direct drag inputs and the full overhead and FMC are follow-up work.
+- For the two-computer check, confirm parked joining and flight-control handoff in the 737. This earlier build uses the Flaps Up/Down and landing gear commands. The full overhead and FMC are follow-up work.
 
 ## 2026-12-14 C172 copilot radio and transponder controls
 

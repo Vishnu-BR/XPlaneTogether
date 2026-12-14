@@ -214,6 +214,7 @@ bool SimulatorCockpit::loadB738Profile() {
 void SimulatorCockpit::unloadB738Profile() {
   b738_.reset();
   b738Mirrored_ = false;
+  b738LeversMirrored_ = false;
 }
 
 std::optional<std::string> SimulatorCockpit::groundFlightConfig(std::string_view airframe,
@@ -268,13 +269,15 @@ protocol::CockpitSystems SimulatorCockpit::captureSystems() const {
 }
 
 SimulatorCockpit::SavedFlight SimulatorCockpit::saveFlight(const protocol::AircraftState& pose) const {
-  return {capture(pose), captureSystems(), b738_ ? b738_->capture() : std::nullopt};
+  return {capture(pose), captureSystems(), b738_ ? b738_->capture() : std::nullopt,
+          b738_ ? b738_->levers() : std::nullopt};
 }
 
 void SimulatorCockpit::restoreSettings(const SavedFlight& saved) {
   applyInstruments(saved.snapshot, false, true);
   applySystems(saved.systems, true);
   if (b738_ && saved.b738Panel) b738_->apply(*saved.b738Panel);
+  if (b738_ && saved.b738Levers) b738_->mirrorLevers(*saved.b738Levers, protocol::kB738AllLevers);
 }
 
 protocol::FlightControls SimulatorCockpit::controls() const {
@@ -324,9 +327,11 @@ void SimulatorCockpit::applyInstruments(const protocol::CockpitSnapshot& snapsho
   set(indicated_, snapshot.indicatedAirspeed);
   set(trueAir_, snapshot.trueAirspeed);
   set(vs_, snapshot.verticalSpeedFpm);
-  set(flap_, snapshot.flapHandle);
   set(parking_, snapshot.parkingBrake);
-  set(gear_, static_cast<int>((snapshot.switches & 4) != 0));
+  if (restoring || !b738LeversMirrored_) {
+    set(flap_, snapshot.flapHandle);
+    set(gear_, static_cast<int>((snapshot.switches & 4) != 0));
+  }
   set(avionics_, static_cast<int>((snapshot.switches & 1) != 0));
   setFirst(battery_, (snapshot.switches & 2) != 0);
   if (!guestFlying && writable(mixture_)) {
@@ -356,7 +361,13 @@ void SimulatorCockpit::mirrorSystems(const protocol::CockpitSystems& systems) {
 void SimulatorCockpit::mirrorB738Panel(const protocol::B738PanelSnapshot& panel) {
   if (!physics_.active() || !b738_) return;
   b738Mirrored_ = true;
-  b738_->apply(panel);
+  b738_->apply(panel, !b738LeversMirrored_);
+}
+
+void SimulatorCockpit::mirrorB738Levers(const protocol::B738LeverPositions& positions, std::uint8_t mask) {
+  if (!physics_.active() || !b738_) return;
+  b738LeversMirrored_ = true;
+  b738_->mirrorLevers(positions, mask);
 }
 
 void SimulatorCockpit::applySystems(const protocol::CockpitSystems& systems, bool restoring) {
@@ -368,7 +379,7 @@ void SimulatorCockpit::applySystems(const protocol::CockpitSystems& systems, boo
   set(altitudeTarget_, systems.altitudeTargetFt);
   set(verticalSpeedTarget_, systems.verticalSpeedTargetFpm);
   set(barometer_, systems.barometerInHg);
-  if (!b738Mirrored_ || restoring) set(speedbrake_, systems.speedbrakeHandle);
+  if ((!b738Mirrored_ && !b738LeversMirrored_) || restoring) set(speedbrake_, systems.speedbrakeHandle);
   setFirst(generator_, (systems.switches & 1) != 0);
   set(pitotHeat_, static_cast<int>((systems.switches & 2) != 0));
   set(fuelSelector_, static_cast<int>(systems.fuelSelector));
@@ -420,11 +431,14 @@ void SimulatorCockpit::restore(bool restorePose) {
     applyInstruments(saved_->snapshot, false, true);
     if (systemsMirrored_) applySystems(saved_->systems, true);
     if (b738Mirrored_ && b738_ && saved_->b738Panel) b738_->apply(*saved_->b738Panel);
+    if (b738LeversMirrored_ && b738_ && saved_->b738Levers)
+      b738_->mirrorLevers(*saved_->b738Levers, protocol::kB738AllLevers);
   }
   physics_.restore();
   saved_.reset();
   systemsMirrored_ = false;
   b738Mirrored_ = false;
+  b738LeversMirrored_ = false;
 }
 
 bool SimulatorCockpit::applyCommand(protocol::CockpitCommand id) {

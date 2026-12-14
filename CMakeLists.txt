@@ -34,6 +34,7 @@ add_library(xpt_core STATIC
   plugin/protocol/src/CockpitWire.cpp
   plugin/session/src/ControlOwnership.cpp
   plugin/session/src/CockpitLink.cpp
+  plugin/session/src/B738LeverSync.cpp
   plugin/session/src/ModeTransition.cpp
   plugin/synchronization/src/Interpolator.cpp
   plugin/aircraft_profiles/src/AircraftProfile.cpp
@@ -131,13 +132,13 @@ if(XPT_BUILD_PLUGIN)
   if(APPLE)
     enable_language(OBJCXX)
     set_target_properties(XPlaneTogether PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES)
-    target_sources(XPlaneTogether PRIVATE plugin/ui/ClipboardMac.mm)
+    target_sources(XPlaneTogether PRIVATE plugin/ui/ClipboardMac.mm plugin/xplane/PrimaryMouseMac.mm)
     set_source_files_properties(plugin/ui/ClipboardMac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
     find_library(XPT_APPKIT AppKit REQUIRED)
     target_link_libraries(XPlaneTogether PRIVATE "${XPT_APPKIT}")
     target_link_options(XPlaneTogether PRIVATE "-undefined" "dynamic_lookup")
   elseif(WIN32)
-    target_sources(XPlaneTogether PRIVATE plugin/ui/ClipboardWin.cpp)
+    target_sources(XPlaneTogether PRIVATE plugin/ui/ClipboardWin.cpp plugin/xplane/PrimaryMouseWin.cpp)
     target_link_libraries(XPlaneTogether PRIVATE "${XPlaneSDK_DIR}/Libraries/Win/XPLM_64.lib" user32 ws2_32 iphlpapi)
   else()
     target_sources(XPlaneTogether PRIVATE plugin/ui/ClipboardStub.cpp)

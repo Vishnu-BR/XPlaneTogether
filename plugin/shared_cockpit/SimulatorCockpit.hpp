@@ -20,6 +20,7 @@ class SimulatorCockpit {
     protocol::CockpitSnapshot snapshot;
     protocol::CockpitSystems systems;
     std::optional<protocol::B738PanelSnapshot> b738Panel;
+    std::optional<protocol::B738LeverPositions> b738Levers;
   };
 
   SimulatorCockpit();
@@ -37,6 +38,7 @@ class SimulatorCockpit {
   void mirror(const protocol::CockpitSnapshot& snapshot, bool guestFlying = false);
   void mirrorSystems(const protocol::CockpitSystems& systems);
   void mirrorB738Panel(const protocol::B738PanelSnapshot& panel);
+  void mirrorB738Levers(const protocol::B738LeverPositions& positions, std::uint8_t mask);
   bool applyControls(const protocol::FlightControls& controls, float blend);
   void returnControls();
   void restore(bool restorePose);
@@ -69,6 +71,7 @@ class SimulatorCockpit {
   std::optional<SavedFlight> saved_;
   bool systemsMirrored_{};
   bool b738Mirrored_{};
+  bool b738LeversMirrored_{};
   protocol::FlightControls startControls_;
 };
 }

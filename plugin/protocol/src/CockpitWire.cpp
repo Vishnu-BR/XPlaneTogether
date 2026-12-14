@@ -21,6 +21,17 @@ bool ratio(float value) { return value >= 0.0F && value <= 1.0F; }
 bool radioFrequency(std::uint32_t value, bool com) {
   return value == 0 || (com ? value >= 118000u && value <= 136990u : value >= 10800u && value <= 11795u);
 }
+
+std::optional<B738LeverPositions> leverPositions(std::span<const std::byte> body) {
+  if (body.size() != 12) return std::nullopt;
+  const auto flaps = get(body);
+  const auto gear = get(body.subspan(4));
+  const auto speedbrake = get(body.subspan(8));
+  if (flaps > 8 || gear > static_cast<std::uint32_t>(B738Gear::Down) || speedbrake > 1000)
+    return std::nullopt;
+  return B738LeverPositions{{static_cast<std::uint16_t>(flaps), static_cast<std::uint16_t>(gear),
+                            static_cast<std::uint16_t>(speedbrake)}};
+}
 }
 
 std::uint32_t cockpitId(std::span<const std::byte> payload) {
@@ -183,5 +194,38 @@ std::optional<B738PanelSnapshot> decodeB738Panel(std::span<const std::byte> body
   panel.taxiLights = static_cast<int>(taxi);
   panel.transponderSelector = static_cast<int>(transponder);
   return panel;
+}
+
+std::vector<std::byte> encodeB738LeverInput(const B738LeverInput& input) {
+  std::vector<std::byte> body;
+  body.reserve(20);
+  put(body, input.request);
+  put(body, input.changed);
+  for (const auto value : input.positions.values) put(body, value);
+  return body;
+}
+
+std::optional<B738LeverInput> decodeB738LeverInput(std::span<const std::byte> body) {
+  if (body.size() != 20) return std::nullopt;
+  const auto request = get(body);
+  const auto changed = get(body.subspan(4));
+  const auto positions = leverPositions(body.subspan(8));
+  if (request == 0 || changed == 0 || changed > kB738AllLevers || !positions) return std::nullopt;
+  return B738LeverInput{*positions, request, static_cast<std::uint8_t>(changed)};
+}
+
+std::vector<std::byte> encodeB738LeverState(const B738LeverState& state) {
+  std::vector<std::byte> body;
+  body.reserve(16);
+  put(body, state.processedRequest);
+  for (const auto value : state.positions.values) put(body, value);
+  return body;
+}
+
+std::optional<B738LeverState> decodeB738LeverState(std::span<const std::byte> body) {
+  if (body.size() != 16) return std::nullopt;
+  const auto positions = leverPositions(body.subspan(4));
+  if (!positions) return std::nullopt;
+  return B738LeverState{*positions, get(body)};
 }
 }
