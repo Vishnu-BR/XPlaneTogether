@@ -7,6 +7,7 @@ import queue
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -149,12 +150,21 @@ def smoke(simulator, binary, role, capture):
             peer.close()
         eventually(lambda: "Remote XPMP2 aircraft removed" in simulator.log_since(start),
                    10, "XPMP2 instance removal")
+        time.sleep(0.5)
+        final_log = simulator.log_since(start)
+        removal = final_log.index("Remote XPMP2 aircraft removed")
+        if "Remote XPMP2 aircraft instanced" in final_log[removal:]:
+            raise RuntimeError("Remote aircraft reappeared after disconnect")
         print(f"PASS X-Plane {role}: {aircraft} received by peer, moving C172 instanced in X-Plane, removed on disconnect",
               flush=True)
     finally:
         try:
             peer.close()
-            simulator.command("disconnect")
+            try:
+                simulator.command("disconnect")
+            except urllib.error.URLError:
+                # The simulator may have exited during the test.
+                pass
         finally:
             current = clipboard()
             if current in test_codes and current != original:

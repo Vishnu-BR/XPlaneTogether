@@ -42,6 +42,7 @@ struct PluginState {
   std::optional<xpt::protocol::AircraftState> localAircraft;
   Clock::time_point nextSample{}, nextView{};
   std::string feedback;
+  bool disconnectPending{};
   std::array<XPLMCommandRef, 6> commands{};
 #endif
 #if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2
@@ -156,6 +157,7 @@ void onAction(Action action) {
                          : "No code is available to copy.";
   } else if (action == Action::Disconnect) {
     if (state.session->submit(SessionAction::Disconnect)) {
+      state.disconnectPending = true;
 #if XPT_HAS_XPMP2
       removeTraffic();
 #endif
@@ -262,6 +264,8 @@ float flightLoop(float, float, int, void*) {
   const bool refresh = now >= state.nextView;
   if (refresh) {
     auto view = state.session->view();
+    if (view.phase == xpt::network::SessionPhase::Idle ||
+        view.phase == xpt::network::SessionPhase::Failed) state.disconnectPending = false;
     if (view.generation != state.view.generation ||
         (view.phase != xpt::network::SessionPhase::Connected && state.view.phase != view.phase)) {
       state.interpolator = xpt::sync::AircraftInterpolator{};
@@ -281,10 +285,10 @@ float flightLoop(float, float, int, void*) {
   if (now >= state.nextSample) {
     state.nextSample = std::max(state.nextSample, now - 33ms) + 33ms;
     state.localAircraft = state.reader->read(now);
-    if (state.localAircraft && state.view.phase == xpt::network::SessionPhase::Connected)
+    if (state.localAircraft && state.view.phase == xpt::network::SessionPhase::Connected && !state.disconnectPending)
       state.session->publishAircraft(*state.localAircraft);
   }
-  if (state.view.phase == xpt::network::SessionPhase::Connected) {
+  if (state.view.phase == xpt::network::SessionPhase::Connected && !state.disconnectPending) {
     for (int i = 0; i < 32; ++i) {
       auto sample = state.session->receiveAircraft();
       if (!sample) break;
@@ -308,6 +312,7 @@ void disablePlugin() {
   state.reader.reset();
   state.localAircraft.reset();
   state.view = {};
+  state.disconnectPending = false;
   state.interpolator = xpt::sync::AircraftInterpolator{};
 #endif
 #if XPT_HAS_DATA_CHANNEL && XPT_HAS_XPMP2

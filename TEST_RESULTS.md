@@ -6,7 +6,8 @@
 - `XPlaneTogether-NetworkTester session-self-test` rejected a bad clipboard response, then exchanged 119 aircraft updates in each direction and detected disconnect on both peers.
 - `python3 scripts/smoke_xplane_macos.py <X-Plane Log.txt> build/release/XPlaneTogether-NetworkTester` passed for both X-Plane roles on X-Plane 12.4.4-r2. The smoke test activates the same handlers as the session window through X-Plane's local command API and uses the macOS clipboard for the complete codes. A separate process received the sim's C172 state and returned a moving C172 stream. XPMP2 selected the bundled generic fallback, created its OBJ instance and removed it on local disconnect and after remote traffic stopped.
 - The in-simulator log reported `CSL model: XPT_Generic Generic (fallback)`, `Remote XPMP2 aircraft instanced for C172` and `Remote XPMP2 aircraft removed` for both runs.
-- PlanePals owned the simulator's single TCAS slot, so the smoke test verified the XPMP2 3-D instance independently of TCAS. TCAS display, mouse interaction with the panel, full aircraft compatibility, Windows, two live simulators and separate internet connections remain unverified.
+- On KPDX runway 28R, captures at 10:41:19 and 10:41:20 IST show the peer's rendered mesh and label moving against the fixed runway view. The native session panel was also visually confirmed. The final smoke test checked that the aircraft did not reappear after disconnect.
+- PlanePals owned the simulator's single TCAS slot, so the smoke test verified 3-D rendering independently of TCAS. TCAS display, mouse interaction with the panel, full aircraft compatibility, Windows, two live simulators and separate internet connections remain unverified.
 
 ## 2026-12-14 Foundation checkpoint on macOS ARM64
 

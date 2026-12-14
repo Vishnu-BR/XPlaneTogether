@@ -9,7 +9,7 @@ Updated: 2026-12-14 IST
 | M2 encrypted P2P tester | TESTED | Two local libdatachannel peers completed ICE/DTLS/SCTP and delivered a binary message |
 | M3 P2P plugin integration | TESTED | X-Plane on macOS completed the clipboard handshake with an independent local process in both session roles |
 | M4 separate-aircraft rendering | TESTED | XPMP2 instantiated and removed the bundled CSL model in X-Plane in both session roles. Two-simulator and detailed CSL tests remain |
-| M5 smooth formation/animations | IN PROGRESS | Interpolation and bounded extrapolation tested. The live test streamed a moving aircraft. Full formation flight and detailed animations remain |
+| M5 smooth formation/animations | IN PROGRESS | Interpolation and bounded extrapolation tested. Runway screenshots show the moving peer aircraft. Full formation flight and detailed animations remain |
 | M6 shared-cockpit engine | IN PROGRESS | Protocol, host model, command allow-list foundation, and override guard exist; mappings/snapshots incomplete |
 | M7 control transfer/recovery | IMPLEMENTED | Acknowledged ownership epochs and host reclaim tested; simulator input handoff pending |
 | M8 default-aircraft profiles | IN PROGRESS | Runtime discovery and baseline mappings exist for installed defaults; aircraft-specific validation pending |
